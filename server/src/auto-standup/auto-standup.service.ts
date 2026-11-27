@@ -12,6 +12,7 @@ import { S2SService } from '../s2s/s2s.service';
 import { SettingsService } from '../settings/settings.service';
 import {
   AutoStandupStageError,
+  buildOptimalCronSchedule,
   classifyStandupError,
   DEFAULT_AUTO_STANDUP_TIME,
   DEFAULT_AUTO_STANDUP_TIMEZONE,
@@ -196,11 +197,12 @@ export class AutoStandupService {
   }
 
   /**
-   * Registers or updates the shared 15-minute tick job on Central Gateway Cron Broker.
+   * Registers or updates the shared tick job on Central Gateway Cron Broker.
    */
   async syncCronJobWithGateway(): Promise<CronSyncStatus> {
-    const activeCount = await this.prisma.autoStandupConfig.count({
+    const activeConfigs = await this.prisma.autoStandupConfig.findMany({
       where: { enabled: true },
+      select: { timezone: true, runTime: true, weekdays: true },
     });
 
     const cronSecret = process.env.CRON_SECRET?.trim();
@@ -218,14 +220,7 @@ export class AutoStandupService {
         title: 'Git Pulse — Auto Daily Standup Tick',
         endpointPath: AUTO_STANDUP_CRON_ENDPOINT,
         httpMethod: 'POST',
-        schedule: {
-          timezone: 'UTC',
-          hours: [-1],
-          minutes: [0, 15, 30, 45],
-          mdays: [-1],
-          months: [-1],
-          wdays: [-1],
-        },
+        schedule: buildOptimalCronSchedule(activeConfigs),
         timeoutSeconds: 30,
         saveResponses: true,
         ...(cronSecret ? { headers: { 'X-Cron-Secret': cronSecret } } : {}),
@@ -233,7 +228,7 @@ export class AutoStandupService {
 
       // When no user has enabled Auto Standup, explicitly pause the remote job.
       // When >= 1 user is active in production, enable immediately; locally let Gateway keep local URLs disabled.
-      if (activeCount === 0) {
+      if (activeConfigs.length === 0) {
         payload.enabled = false;
       } else if (isProduction) {
         payload.enabled = true;

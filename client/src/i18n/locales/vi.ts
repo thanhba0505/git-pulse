@@ -495,7 +495,7 @@ export const vi: TranslationDictionary = {
     autoStandupReadinessAi: 'AI BYOK',
     autoStandupReadinessParabol: 'Parabol',
     autoStandupReadinessMeeting: 'Meeting',
-    autoStandupRunTimeLabel: 'Giờ chạy (mỗi 15p)',
+    autoStandupRunTimeLabel: 'Giờ chạy',
     autoStandupTimezoneLabel: 'Múi giờ',
     autoStandupWeekdaysLabel: 'Ngày áp dụng',
     autoStandupWeekdayLabels: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],

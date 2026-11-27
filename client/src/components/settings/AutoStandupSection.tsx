@@ -10,6 +10,7 @@ import {
 } from '../../types';
 import { useTranslation } from '../../i18n';
 import { api } from '../../lib/api';
+import { Input } from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select, SelectOption } from '../ui/Select';
 import { useToast } from '../ui/Toast';
@@ -34,13 +35,6 @@ interface AutoStandupSectionProps {
   parabolConnections: readonly ParabolConnectionSummary[];
   onError: (message: string | null) => void;
 }
-
-const TIME_SLOTS: readonly SelectOption<string>[] = Array.from({ length: 96 }, (_, idx) => {
-  const hour = String(Math.floor(idx / 4)).padStart(2, '0');
-  const minute = String((idx % 4) * 15).padStart(2, '0');
-  const value = `${hour}:${minute}`;
-  return { value, label: value };
-});
 
 const COMMON_TIMEZONES = [
   'Asia/Ho_Chi_Minh',
@@ -408,13 +402,20 @@ export function AutoStandupSection({
 
         {/* Schedule & Timezone */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Select
+          <Input
             id="auto-standup-runtime"
+            type="time"
+            step={60}
             label={dict.settingsModal.autoStandupRunTimeLabel}
             value={config.runTime}
-            options={TIME_SLOTS}
-            onChange={(runTime) => setConfig((prev) => ({ ...prev, runTime }))}
+            onChange={(e) => {
+              const nextTime = e.target.value;
+              if (nextTime) {
+                setConfig((prev) => ({ ...prev, runTime: nextTime }));
+              }
+            }}
             disabled={isBusy}
+            className="font-mono tabular-nums [color-scheme:dark]"
           />
           <Select
             id="auto-standup-timezone"

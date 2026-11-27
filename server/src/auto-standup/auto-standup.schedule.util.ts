@@ -202,6 +202,91 @@ export function isScheduleDue(
   };
 }
 
+export interface CronSchedulePayload {
+  timezone: string;
+  hours: number[];
+  minutes: number[];
+  mdays: number[];
+  months: number[];
+  wdays: number[];
+}
+
+const MAX_EXACT_SCHEDULE_SLOTS = 24;
+
+function toCronWeekday(isoWeekday: number): number {
+  return isoWeekday === 7 ? 0 : isoWeekday;
+}
+
+/**
+ * Builds the tightest cron-job.org schedule matching active configs without excessive polling.
+ */
+export function buildOptimalCronSchedule(
+  activeConfigs: ReadonlyArray<{
+    timezone: string;
+    runTime: string;
+    weekdays: ReadonlyArray<number>;
+  }>,
+): CronSchedulePayload {
+  if (activeConfigs.length === 0) {
+    return {
+      timezone: DEFAULT_AUTO_STANDUP_TIMEZONE,
+      hours: [20],
+      minutes: [0],
+      mdays: [-1],
+      months: [-1],
+      wdays: [1, 2, 3, 4, 5],
+    };
+  }
+
+  const normalizedTzs = new Set(
+    activeConfigs.map((cfg) =>
+      isValidIanaTimezone(cfg.timezone) ? cfg.timezone.trim() : DEFAULT_AUTO_STANDUP_TIMEZONE,
+    ),
+  );
+
+  if (normalizedTzs.size === 1) {
+    const commonTz = Array.from(normalizedTzs)[0];
+    const hourSet = new Set<number>();
+    const minuteSet = new Set<number>();
+    const wdaySet = new Set<number>();
+
+    for (const cfg of activeConfigs) {
+      const totalMins = parseRunTimeToMinutes(cfg.runTime);
+      hourSet.add(Math.floor(totalMins / 60));
+      minuteSet.add(totalMins % 60);
+      for (const isoDay of cfg.weekdays) {
+        wdaySet.add(toCronWeekday(isoDay));
+      }
+    }
+
+    const hours = Array.from(hourSet).sort((a, b) => a - b);
+    const minutes = Array.from(minuteSet).sort((a, b) => a - b);
+    const wdays =
+      wdaySet.size === 7 || wdaySet.size === 0 ? [-1] : Array.from(wdaySet).sort((a, b) => a - b);
+
+    if (hours.length * minutes.length <= MAX_EXACT_SCHEDULE_SLOTS) {
+      return {
+        timezone: commonTz,
+        hours,
+        minutes,
+        mdays: [-1],
+        months: [-1],
+        wdays,
+      };
+    }
+  }
+
+  // Fallback for multi-timezone or widely dispersed user times: 15-minute UTC tick
+  return {
+    timezone: 'UTC',
+    hours: [-1],
+    minutes: [0, 15, 30, 45],
+    mdays: [-1],
+    months: [-1],
+    wdays: [-1],
+  };
+}
+
 export class AutoStandupStageError extends BadRequestException {
   readonly code: string;
   readonly stageMessage: string;

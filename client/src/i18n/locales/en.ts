@@ -492,7 +492,7 @@ export const en: TranslationDictionary = {
     autoStandupReadinessAi: 'AI BYOK',
     autoStandupReadinessParabol: 'Parabol',
     autoStandupReadinessMeeting: 'Meeting',
-    autoStandupRunTimeLabel: 'Run time (15m slot)',
+    autoStandupRunTimeLabel: 'Run time',
     autoStandupTimezoneLabel: 'Timezone',
     autoStandupWeekdaysLabel: 'Active days',
     autoStandupWeekdayLabels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],

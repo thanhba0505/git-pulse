@@ -1,4 +1,5 @@
 import {
+  buildOptimalCronSchedule,
   getLocalTimeParts,
   isScheduleDue,
   isValidIanaTimezone,
@@ -57,6 +58,37 @@ describe('auto-standup.schedule.util', () => {
     expect(isScheduleDue({ ...baseConfig, enabled: false }, fridayAt2000Utc7)).toMatchObject({
       due: false,
       reason: 'disabled',
+    });
+  });
+
+  it('builds exact cron-job.org schedule for single-timezone custom HH:mm times', () => {
+    expect(
+      buildOptimalCronSchedule([
+        { timezone: 'Asia/Ho_Chi_Minh', runTime: '20:07', weekdays: [1, 2, 3, 4, 5, 7] },
+      ]),
+    ).toEqual({
+      timezone: 'Asia/Ho_Chi_Minh',
+      hours: [20],
+      minutes: [7],
+      mdays: [-1],
+      months: [-1],
+      wdays: [0, 1, 2, 3, 4, 5],
+    });
+  });
+
+  it('falls back to 15-minute UTC polling across multiple timezones', () => {
+    expect(
+      buildOptimalCronSchedule([
+        { timezone: 'Asia/Ho_Chi_Minh', runTime: '20:00', weekdays: [1, 2, 3, 4, 5] },
+        { timezone: 'UTC', runTime: '17:30', weekdays: [1, 2, 3, 4, 5] },
+      ]),
+    ).toEqual({
+      timezone: 'UTC',
+      hours: [-1],
+      minutes: [0, 15, 30, 45],
+      mdays: [-1],
+      months: [-1],
+      wdays: [-1],
     });
   });
 });
