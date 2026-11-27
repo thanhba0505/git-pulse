@@ -11,6 +11,7 @@ import {
   GitHubWorkspacesResponse,
   GitStatus,
   GroupingMode,
+  HistoryTabKey,
   ParabolConnectionSummary,
   PrActivity,
   TaskColor,
@@ -199,6 +200,7 @@ export default function HomePage() {
   const [gitModalMode, setGitModalMode] = useState<'connect' | 'add' | 'manage'>('connect');
   const [isGitModalOpen, setIsGitModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [historyModalTab, setHistoryModalTab] = useState<HistoryTabKey>('summaries');
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsTabKey>('general');
   const [settingsModalSection, setSettingsModalSection] = useState<SettingsSectionAnchor | null>(
@@ -851,6 +853,11 @@ export default function HomePage() {
     setIsSettingsModalOpen(true);
   };
 
+  const openHistoryModal = (tab: HistoryTabKey = 'summaries') => {
+    setHistoryModalTab(tab);
+    setIsHistoryModalOpen(true);
+  };
+
   const handleSaveFetchPreferences = async (nextPrefs: FetchPreferences) => {
     const saved = await api.settings.update({ fetchPreferences: nextPrefs });
     setFetchPrefs(saved.fetchPreferences);
@@ -1301,7 +1308,7 @@ export default function HomePage() {
           onSelectGitAccount={(accountId) => void handleSelectGitAccount(accountId)}
           onOpenAddGitAccount={() => openGitConnectModal(gitStatus.connected ? 'add' : 'connect')}
           onOpenCommandPalette={() => setIsPaletteOpen(true)}
-          onOpenHistory={() => setIsHistoryModalOpen(true)}
+          onOpenHistory={(tab) => openHistoryModal(tab ?? 'summaries')}
           onOpenSettings={() => openSettingsTab('general')}
           onLogout={handleLogout}
         />
@@ -1448,6 +1455,7 @@ export default function HomePage() {
                       bullets={bullets}
                       isGenerating={isGenerating}
                       onUpdateBullets={setBullets}
+                      onOpenHistory={() => openHistoryModal('summaries')}
                       onOpenReportSettings={() => openSettingsTab('reports', 'report-delivery')}
                       onOpenParabolSubmit={() => setIsParabolModalOpen(true)}
                       showParabolAction={
@@ -1497,6 +1505,7 @@ export default function HomePage() {
 
           <ReportHistoryModal
             isOpen={isHistoryModalOpen}
+            initialTab={historyModalTab}
             onClose={() => setIsHistoryModalOpen(false)}
           />
 
@@ -1591,7 +1600,7 @@ export default function HomePage() {
               }}
               onOpenParabolSubmit={() => setIsParabolModalOpen(true)}
               onOpenAddReportPlatform={() => setIsReportConnectModalOpen(true)}
-              onOpenHistory={() => setIsHistoryModalOpen(true)}
+              onOpenHistory={() => openHistoryModal('summaries')}
               onOpenSettings={() => openSettingsTab('fetch')}
               onOpenReportSettings={() => openSettingsTab('reports')}
               onOpenGitModal={() => openGitConnectModal('manage')}

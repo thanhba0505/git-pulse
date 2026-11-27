@@ -35,6 +35,8 @@ export interface HeaderDictionary {
   toggleMotionPlay: string;
   history: string;
   historyTitle: string;
+  summaryHistory: string;
+  submissionHistory: string;
   connectGit: string;
   manageGitTitle: string;
   logout: string;
@@ -247,6 +249,7 @@ export interface StandupDockDictionary {
   emptyHint: string;
   copiedToast: string;
   editPlaceholder: string;
+  reportHistoryBtn: string;
   reportSettingsBtn: string;
   sendToParabolBtn: string;
 }
@@ -376,12 +379,31 @@ export interface GithubModalDictionary {
 export interface HistoryModalDictionary {
   title: string;
   subtitle: string;
+  tablistAria: string;
+  tabSummaries: string;
+  tabSubmissions: string;
   loading: string;
   empty: string;
+  submissionsEmpty: string;
   prsCount: string;
+  commitsCount: string;
   copyTooltip: string;
   deleteTooltip: string;
   confirmDeleteBtn: string;
+  sourceManual: string;
+  sourceMcp: string;
+  sourceAutoCron: string;
+  sourceAutoManual: string;
+  statusSuccess: string;
+  statusSkipped: string;
+  statusFailed: string;
+  draftBadge: string;
+  sharedBadge: string;
+  openMeetingBtn: string;
+  submissionDeletedToast: string;
+  prevPage: string;
+  nextPage: string;
+  pageInfo: string;
 }
 
 export interface CommitModalDictionary {
@@ -612,15 +634,7 @@ export interface SettingsModalDictionary {
   autoStandupRunSuccessToast: string;
   autoStandupRunSkippedToast: string;
   autoStandupRunFailedToast: string;
-  autoStandupHistoryTitle: string;
-  autoStandupHistoryEmpty: string;
-  autoStandupStatusSuccess: string;
-  autoStandupStatusSkipped: string;
   autoStandupStatusFailed: string;
-  autoStandupStatusRunning: string;
-  autoStandupViewMeetingBtn: string;
-  autoStandupDraftBadge: string;
-  autoStandupSharedBadge: string;
 }
 
 export interface ReportConnectModalDictionary {

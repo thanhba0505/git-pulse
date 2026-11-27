@@ -238,6 +238,7 @@ describe('McpToolsService', () => {
         includeTodayHeader: true,
       }),
       undefined,
+      { source: 'MCP' },
     );
   });
 });

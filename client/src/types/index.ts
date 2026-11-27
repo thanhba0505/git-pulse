@@ -313,10 +313,41 @@ export interface CronSyncStatus {
   error?: string;
 }
 
+export type HistoryTabKey = 'summaries' | 'submissions';
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export type ReportSubmissionSource = 'MANUAL' | 'MCP' | 'AUTO_CRON' | 'AUTO_MANUAL';
+export type ReportSubmissionStatus = 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
+
+export interface ReportSubmissionItem {
+  id: string;
+  platform: string;
+  source: ReportSubmissionSource;
+  status: ReportSubmissionStatus;
+  accountLabel: string | null;
+  meetingId: string | null;
+  meetingName: string | null;
+  meetingUrl: string | null;
+  responseId: string | null;
+  shared: boolean;
+  prCount: number | null;
+  commitCount: number | null;
+  contentPreview: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
 export interface AutoStandupWorkspaceState {
   config: AutoStandupConfig;
   readiness: AutoStandupReadiness;
-  runs: AutoStandupRun[];
   cronSync?: CronSyncStatus;
 }
 

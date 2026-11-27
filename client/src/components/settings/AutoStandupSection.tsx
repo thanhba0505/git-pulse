@@ -3,8 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AutoStandupConfig,
-  AutoStandupRun,
-  AutoStandupRunStatus,
   ParabolConnectionSummary,
   ParabolStandupMeeting,
   ReportPlatformType,
@@ -16,18 +14,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select, SelectOption } from '../ui/Select';
 import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import { useToast } from '../ui/Toast';
-import {
-  AlertTriangle,
-  CalendarClock,
-  Check,
-  Clock,
-  ExternalLink,
-  Loader2,
-  Play,
-  RefreshCw,
-  Save,
-  XCircle,
-} from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, Loader2, Play, RefreshCw, Save } from 'lucide-react';
 
 interface AutoStandupSectionProps {
   isOpen: boolean;
@@ -65,46 +52,6 @@ const DEFAULT_CONFIG: AutoStandupConfig = {
   lastStatus: null,
 };
 
-function renderRunStatusBadge(
-  status: AutoStandupRunStatus,
-  labels: {
-    success: string;
-    skipped: string;
-    failed: string;
-    running: string;
-  },
-) {
-  if (status === 'SUCCESS') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-        <Check className="w-3 h-3" aria-hidden="true" />
-        {labels.success}
-      </span>
-    );
-  }
-  if (status === 'SKIPPED_NO_ACTIVITY') {
-    return (
-      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-500/15 text-slate-300 border border-slate-500/30 shrink-0">
-        {labels.skipped}
-      </span>
-    );
-  }
-  if (status === 'FAILED') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0">
-        <XCircle className="w-3 h-3" aria-hidden="true" />
-        {labels.failed}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-      {labels.running}
-    </span>
-  );
-}
-
 export function AutoStandupSection({
   isOpen,
   isActiveTab,
@@ -126,7 +73,6 @@ export function AutoStandupSection({
   );
 
   const [config, setConfig] = useState<AutoStandupConfig>(DEFAULT_CONFIG);
-  const [runs, setRuns] = useState<AutoStandupRun[]>([]);
   const [meetings, setMeetings] = useState<ParabolStandupMeeting[]>([]);
   const [meetingsLoaded, setMeetingsLoaded] = useState(false);
   const [stateLoaded, setStateLoaded] = useState(false);
@@ -151,7 +97,6 @@ export function AutoStandupSection({
     try {
       const state = await api.autoStandup.getState();
       setConfig(state.config);
-      setRuns(state.runs);
       setStateLoaded(true);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to load Auto Daily Standup state.');
@@ -328,7 +273,6 @@ export function AutoStandupSection({
         shareImmediately: config.shareImmediately,
       });
       setConfig(saved.config);
-      setRuns(saved.runs);
 
       if (saved.cronSync && !saved.cronSync.synced) {
         showToast({ title: dict.settingsModal.autoStandupCronSyncErrorToast, variant: 'error' });
@@ -347,7 +291,6 @@ export function AutoStandupSection({
     onError(null);
     try {
       const { run } = await api.autoStandup.runNow();
-      setRuns((prev) => [run, ...prev.filter((item) => item.id !== run.id)].slice(0, 15));
       if (run.status === 'SUCCESS') {
         showToast({ title: dict.settingsModal.autoStandupRunSuccessToast, variant: 'success' });
       } else if (run.status === 'SKIPPED_NO_ACTIVITY') {
@@ -640,67 +583,6 @@ export function AutoStandupSection({
                 : dict.settingsModal.autoStandupSaveBtn}
             </span>
           </button>
-        </div>
-
-        {/* Recent Runs */}
-        <div className="pt-3 border-t border-slate-700/70 space-y-2">
-          <span className="block text-xs font-medium text-slate-300">
-            {dict.settingsModal.autoStandupHistoryTitle}
-          </span>
-
-          {runs.length === 0 ? (
-            <div className="p-3 rounded-xl bg-[#253349]/45 border border-slate-600/60 text-xs text-slate-400 flex items-center gap-2">
-              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>{dict.settingsModal.autoStandupHistoryEmpty}</span>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {runs.slice(0, 5).map((run) => (
-                <div
-                  key={run.id}
-                  className="p-3 rounded-xl bg-[#253349]/55 border border-slate-600/75 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-mono font-medium text-slate-200 tabular-nums">
-                        {run.runDate}
-                      </span>
-                      {renderRunStatusBadge(run.status, {
-                        success: dict.settingsModal.autoStandupStatusSuccess,
-                        skipped: dict.settingsModal.autoStandupStatusSkipped,
-                        failed: dict.settingsModal.autoStandupStatusFailed,
-                        running: dict.settingsModal.autoStandupStatusRunning,
-                      })}
-                      {run.status === 'SUCCESS' && (
-                        <span className="text-xs text-slate-400 tabular-nums">
-                          {run.commitCount}c / {run.prCount}PR •{' '}
-                          {run.parabolShared
-                            ? dict.settingsModal.autoStandupSharedBadge
-                            : dict.settingsModal.autoStandupDraftBadge}
-                        </span>
-                      )}
-                    </div>
-
-                    {run.parabolMeetingUrl && (
-                      <a
-                        href={run.parabolMeetingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 shrink-0"
-                      >
-                        <span>{dict.settingsModal.autoStandupViewMeetingBtn}</span>
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-
-                  {run.errorMessage && (
-                    <p className="text-xs text-rose-300 leading-relaxed">{run.errorMessage}</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </section>

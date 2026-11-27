@@ -1,6 +1,16 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, ReportHistory, ReportSubmission } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+const DEFAULT_PAGE_SIZE = 8;
 
 export interface CreateExternalReportInput {
   bullets: string[];
@@ -23,6 +33,76 @@ export class ReportsService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
+  }
+
+  async listSummariesPaginated(
+    userId: string,
+    rawPage?: number,
+    rawPageSize?: number,
+  ): Promise<PaginatedResult<ReportHistory>> {
+    const { page, pageSize, skip } = this.normalizePagination(rawPage, rawPageSize);
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.reportHistory.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.reportHistory.count({ where: { userId } }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
+  }
+
+  async listSubmissionsPaginated(
+    userId: string,
+    rawPage?: number,
+    rawPageSize?: number,
+  ): Promise<PaginatedResult<ReportSubmission>> {
+    const { page, pageSize, skip } = this.normalizePagination(rawPage, rawPageSize);
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.reportSubmission.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.reportSubmission.count({ where: { userId } }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
+  }
+
+  async deleteSubmission(userId: string, id: string) {
+    await this.prisma.reportSubmission.deleteMany({
+      where: { id, userId },
+    });
+    return { success: true };
+  }
+
+  private normalizePagination(rawPage?: number, rawPageSize?: number) {
+    const page = Number.isFinite(rawPage) && (rawPage ?? 0) >= 1 ? Math.floor(rawPage!) : 1;
+    const clampedSize =
+      Number.isFinite(rawPageSize) && (rawPageSize ?? 0) >= 5
+        ? Math.min(50, Math.floor(rawPageSize!))
+        : DEFAULT_PAGE_SIZE;
+    return {
+      page,
+      pageSize: clampedSize,
+      skip: (page - 1) * clampedSize,
+    };
   }
 
   async getReportById(userId: string, id: string) {

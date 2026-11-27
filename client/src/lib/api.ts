@@ -13,8 +13,10 @@ import {
   McpScope,
   ParabolConnectionSummary,
   ParabolStandupsResponse,
+  PaginatedResponse,
   PrActivity,
   ReportItem,
+  ReportSubmissionItem,
   SubmitParabolStandupResponse,
   TaskColor,
   TrackingTask,
@@ -349,7 +351,19 @@ export const api = {
   },
   reports: {
     list: () => fetchJson<ReportItem[]>('/reports'),
+    listSummaries: (page = 1, pageSize = 8) =>
+      fetchJson<PaginatedResponse<ReportItem>>(
+        `/reports/summaries?page=${page}&pageSize=${pageSize}`,
+      ),
+    listSubmissions: (page = 1, pageSize = 8) =>
+      fetchJson<PaginatedResponse<ReportSubmissionItem>>(
+        `/reports/submissions?page=${page}&pageSize=${pageSize}`,
+      ),
     delete: (id: string) => fetchJson<{ success: boolean }>(`/reports/${id}`, { method: 'DELETE' }),
+    deleteSubmission: (id: string) =>
+      fetchJson<{ success: boolean }>(`/reports/submissions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
   },
   parabol: {
     listConnections: () => fetchJson<ParabolConnectionSummary[]>('/parabol/connections'),

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Copy, Check, Loader2, Pencil, Send, Settings } from 'lucide-react';
+import { Copy, Check, History, Loader2, Pencil, Send, Settings } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { ShowcaseCard } from '../ui/ShowcaseCard';
 import { Skeleton } from '../ui/Skeleton';
@@ -12,6 +12,7 @@ interface StandupOutputDockProps {
   bullets: string[];
   isGenerating?: boolean;
   onUpdateBullets?: (updated: string[]) => void;
+  onOpenHistory?: () => void;
   onOpenReportSettings: () => void;
   onOpenParabolSubmit?: () => void;
   showParabolAction?: boolean;
@@ -21,6 +22,7 @@ export function StandupOutputDock({
   bullets,
   isGenerating = false,
   onUpdateBullets,
+  onOpenHistory,
   onOpenReportSettings,
   onOpenParabolSubmit,
   showParabolAction = false,
@@ -115,15 +117,29 @@ export function StandupOutputDock({
               <p className="text-xs text-slate-400 mt-1">{dict.standupDock.subtitle}</p>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenReportSettings}
-              title={dict.standupDock.reportSettingsBtn}
-              aria-label={dict.standupDock.reportSettingsBtn}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] hover:border-white/[0.24] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
-            >
-              <Settings className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  title={dict.standupDock.reportHistoryBtn}
+                  aria-label={dict.standupDock.reportHistoryBtn}
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] hover:border-white/[0.24] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+                >
+                  <History className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenReportSettings}
+                title={dict.standupDock.reportSettingsBtn}
+                aria-label={dict.standupDock.reportSettingsBtn}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] hover:border-white/[0.24] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+              >
+                <Settings className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {/* Edit & Copy Actions */}

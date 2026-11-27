@@ -220,6 +220,8 @@ describe('AutoStandupService', () => {
         promptId: 'prompt-1',
         shareImmediately: false,
       }),
+      undefined,
+      { skipSubmissionLog: true },
     );
 
     // Second tick same day -> idempotency skips user

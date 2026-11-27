@@ -68,7 +68,6 @@ export interface CronSyncStatus {
 export interface AutoStandupWorkspaceState {
   config: AutoStandupConfigView;
   readiness: AutoStandupReadiness;
-  runs: AutoStandupRun[];
   cronSync?: CronSyncStatus;
 }
 
@@ -104,10 +103,9 @@ export class AutoStandupService {
   ) {}
 
   async getWorkspaceState(userId: string): Promise<AutoStandupWorkspaceState> {
-    const [rawConfig, readiness, runs] = await Promise.all([
+    const [rawConfig, readiness] = await Promise.all([
       this.prisma.autoStandupConfig.findUnique({ where: { userId } }),
       this.computeReadiness(userId),
-      this.listRuns(userId),
     ]);
 
     return {
@@ -116,16 +114,7 @@ export class AutoStandupService {
         ...readiness,
         parabolMeetingSelected: Boolean(rawConfig?.parabolMeetingId),
       },
-      runs,
     };
-  }
-
-  async listRuns(userId: string, limit = 15): Promise<AutoStandupRun[]> {
-    return this.prisma.autoStandupRun.findMany({
-      where: { userId },
-      orderBy: [{ runDate: 'desc' }, { updatedAt: 'desc' }],
-      take: limit,
-    });
   }
 
   async updateConfig(
@@ -401,7 +390,7 @@ export class AutoStandupService {
       const commitCount = prsPayload.reduce((acc, item) => acc + item.commits.length, 0);
 
       if (commitCount === 0) {
-        return await this.finalizeRun(runId, config.userId, {
+        return await this.finalizeRun(runId, config.userId, source, {
           status: 'SKIPPED_NO_ACTIVITY',
           prCount: 0,
           commitCount: 0,
@@ -415,7 +404,7 @@ export class AutoStandupService {
 
       const submission = await this.generateAndSubmitStandup(config, parabolTarget, prsPayload);
 
-      return await this.finalizeRun(runId, config.userId, {
+      return await this.finalizeRun(runId, config.userId, source, {
         status: 'SUCCESS',
         prCount: prsPayload.length,
         commitCount,
@@ -436,8 +425,10 @@ export class AutoStandupService {
         `AutoStandup run failed for user=${config.userId} date=${runDate} [${classified.code}]: ${classified.message}`,
       );
 
-      return await this.finalizeRun(runId, config.userId, {
+      return await this.finalizeRun(runId, config.userId, source, {
         status: 'FAILED',
+        parabolMeetingId: config.parabolMeetingId,
+        parabolMeetingName: config.parabolMeetingName,
         errorCode: classified.code,
         errorMessage: classified.message,
         durationMs: Date.now() - startedAt,
@@ -484,13 +475,18 @@ export class AutoStandupService {
       .filter((line) => line.length > 0);
     const parabolLines = (rawLines.length > 0 ? rawLines : bullets).slice(0, 30);
 
-    const submitResult = await this.parabolService.submitStandup(config.userId, {
-      connectionId: parabolTarget.connectionId,
-      meetingId: parabolTarget.meeting.id,
-      promptId: parabolTarget.promptId,
-      bullets: parabolLines,
-      shareImmediately: config.shareImmediately,
-    });
+    const submitResult = await this.parabolService.submitStandup(
+      config.userId,
+      {
+        connectionId: parabolTarget.connectionId,
+        meetingId: parabolTarget.meeting.id,
+        promptId: parabolTarget.promptId,
+        bullets: parabolLines,
+        shareImmediately: config.shareImmediately,
+      },
+      undefined,
+      { skipSubmissionLog: true },
+    );
 
     return {
       summaryPreview: bullets.map((b) => `• ${b}`).join('\n'),
@@ -627,6 +623,7 @@ export class AutoStandupService {
   private async finalizeRun(
     runId: string,
     userId: string,
+    source: 'CRON' | 'MANUAL',
     data: {
       status: Exclude<AutoStandupRunStatus, 'RUNNING'>;
       prCount?: number;
@@ -644,6 +641,7 @@ export class AutoStandupService {
     },
   ): Promise<AutoStandupRun> {
     const now = new Date();
+    const submissionSource = source === 'CRON' ? 'AUTO_CRON' : 'AUTO_MANUAL';
     const [run] = await this.prisma.$transaction([
       this.prisma.autoStandupRun.update({
         where: { id: runId },
@@ -679,6 +677,28 @@ export class AutoStandupService {
           ...(data.parabolMeetingName ? { parabolMeetingName: data.parabolMeetingName } : {}),
         },
       }),
+      ...(this.prisma.reportSubmission
+        ? [
+            this.prisma.reportSubmission.create({
+              data: {
+                userId,
+                platform: 'PARABOL',
+                source: submissionSource,
+                status: data.status,
+                meetingId: data.parabolMeetingId ?? null,
+                meetingName: data.parabolMeetingName ?? null,
+                meetingUrl: data.parabolMeetingUrl ?? null,
+                responseId: data.parabolResponseId ?? null,
+                shared: data.parabolShared ?? false,
+                prCount: data.prCount ?? null,
+                commitCount: data.commitCount ?? null,
+                contentPreview: data.summaryPreview ?? null,
+                errorCode: data.errorCode ?? null,
+                errorMessage: data.errorMessage ?? null,
+              },
+            }),
+          ]
+        : []),
     ]);
 
     return run;

@@ -57,6 +57,7 @@ model User {
   trackingTasks      TrackingTask[]
   autoStandupConfig  AutoStandupConfig?
   autoStandupRuns    AutoStandupRun[]
+  reportSubmissions  ReportSubmission[]
 
   @@map("users")
 }
@@ -312,4 +313,28 @@ model AutoStandupRun {
   @@unique([userId, runDate])
   @@index([userId, createdAt])
   @@map("auto_standup_runs")
+}
+
+model ReportSubmission {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform       String   @default("PARABOL") @db.VarChar(32)
+  source         String   @default("MANUAL") @db.VarChar(24)
+  status         String   @db.VarChar(32)
+  accountLabel   String?  @map("account_label") @db.VarChar(120)
+  meetingId      String?  @map("meeting_id") @db.VarChar(160)
+  meetingName    String?  @map("meeting_name") @db.VarChar(200)
+  meetingUrl     String?  @map("meeting_url") @db.VarChar(500)
+  responseId     String?  @map("response_id") @db.VarChar(160)
+  shared         Boolean  @default(false)
+  prCount        Int?     @map("pr_count")
+  commitCount    Int?     @map("commit_count")
+  contentPreview String?  @map("content_preview") @db.Text
+  errorCode      String?  @map("error_code") @db.VarChar(64)
+  errorMessage   String?  @map("error_message") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("report_submissions")
 }
