@@ -7,6 +7,7 @@ import {
   AutoStandupRunStatus,
   ParabolConnectionSummary,
   ParabolStandupMeeting,
+  ReportPlatformType,
 } from '../../types';
 import { useTranslation } from '../../i18n';
 import { api } from '../../lib/api';
@@ -53,6 +54,7 @@ const DEFAULT_CONFIG: AutoStandupConfig = {
   timezone: 'Asia/Ho_Chi_Minh',
   runTime: '20:00',
   weekdays: [1, 2, 3, 4, 5],
+  reportPlatform: 'PARABOL',
   parabolConnectionId: null,
   parabolMeetingId: null,
   parabolMeetingName: null,
@@ -113,10 +115,11 @@ export function AutoStandupSection({
   const { dict } = useTranslation();
   const { showToast } = useToast();
 
-  const activeParabolConn = useMemo(
+  const fallbackParabolConn = useMemo(
     () =>
       parabolConnections.find((c) => c.isActive && c.status === 'ACTIVE') ??
       parabolConnections.find((c) => c.status === 'ACTIVE') ??
+      parabolConnections[0] ??
       null,
     [parabolConnections],
   );
@@ -125,11 +128,22 @@ export function AutoStandupSection({
   const [runs, setRuns] = useState<AutoStandupRun[]>([]);
   const [meetings, setMeetings] = useState<ParabolStandupMeeting[]>([]);
   const [meetingsLoaded, setMeetingsLoaded] = useState(false);
+  const [stateLoaded, setStateLoaded] = useState(false);
 
   const [isLoadingState, setIsLoadingState] = useState(false);
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningNow, setIsRunningNow] = useState(false);
+
+  const effectiveConnectionId = config.parabolConnectionId ?? fallbackParabolConn?.id ?? '';
+  const selectedConnection = useMemo(
+    () => parabolConnections.find((c) => c.id === effectiveConnectionId) ?? null,
+    [parabolConnections, effectiveConnectionId],
+  );
+  const isSelectedAccountMissing = Boolean(
+    stateLoaded && config.parabolConnectionId && !selectedConnection,
+  );
+  const isAccountUsable = Boolean(selectedConnection && selectedConnection.status === 'ACTIVE');
 
   const loadWorkspaceState = useCallback(async () => {
     setIsLoadingState(true);
@@ -137,6 +151,7 @@ export function AutoStandupSection({
       const state = await api.autoStandup.getState();
       setConfig(state.config);
       setRuns(state.runs);
+      setStateLoaded(true);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to load Auto Daily Standup state.');
     } finally {
@@ -145,8 +160,9 @@ export function AutoStandupSection({
   }, [onError]);
 
   const loadMeetings = useCallback(
-    async (refresh = false) => {
-      if (!activeParabolConn) {
+    async (connectionId: string, refresh = false) => {
+      const conn = parabolConnections.find((c) => c.id === connectionId);
+      if (!conn || conn.status !== 'ACTIVE') {
         setMeetings([]);
         setMeetingsLoaded(true);
         return;
@@ -154,7 +170,7 @@ export function AutoStandupSection({
       setIsLoadingMeetings(true);
       try {
         const res = await api.parabol.listStandups({
-          connectionId: activeParabolConn.id,
+          connectionId: conn.id,
           refresh,
         });
         setMeetings(res.meetings);
@@ -166,7 +182,7 @@ export function AutoStandupSection({
         setIsLoadingMeetings(false);
       }
     },
-    [activeParabolConn],
+    [parabolConnections],
   );
 
   useEffect(() => {
@@ -175,15 +191,59 @@ export function AutoStandupSection({
   }, [isOpen, isActiveTab, loadWorkspaceState]);
 
   useEffect(() => {
-    if (!isOpen || !isActiveTab) return;
-    void loadMeetings(false);
-  }, [isOpen, isActiveTab, loadMeetings]);
+    if (!isOpen || !isActiveTab || !stateLoaded) return;
+    void loadMeetings(effectiveConnectionId, false);
+  }, [isOpen, isActiveTab, stateLoaded, effectiveConnectionId, loadMeetings]);
 
   const timezoneOptions = useMemo<SelectOption<string>[]>(() => {
     const set = new Set<string>(COMMON_TIMEZONES);
     if (config.timezone) set.add(config.timezone);
     return Array.from(set).map((tz) => ({ value: tz, label: tz }));
   }, [config.timezone]);
+
+  const platformOptions = useMemo<SelectOption<ReportPlatformType>[]>(
+    () => [
+      {
+        value: 'PARABOL',
+        label: dict.settingsModal.platformParabolLabel,
+        description: dict.settingsModal.platformParabolDesc,
+      },
+    ],
+    [dict.settingsModal.platformParabolLabel, dict.settingsModal.platformParabolDesc],
+  );
+
+  const accountOptions = useMemo<SelectOption<string>[]>(() => {
+    const opts: SelectOption<string>[] = parabolConnections.map((conn) => ({
+      value: conn.id,
+      label: conn.parabolName || conn.label,
+      description: [conn.parabolEmail, conn.maskedPrefix].filter(Boolean).join(' • '),
+      badge:
+        conn.status !== 'ACTIVE'
+          ? conn.status
+          : conn.isActive
+            ? dict.settingsModal.defaultLabel
+            : undefined,
+      badgeTone: conn.status !== 'ACTIVE' ? 'rose' : conn.isActive ? 'emerald' : undefined,
+    }));
+
+    if (
+      config.parabolConnectionId &&
+      !parabolConnections.some((c) => c.id === config.parabolConnectionId)
+    ) {
+      opts.unshift({
+        value: config.parabolConnectionId,
+        label: config.parabolConnectionId,
+        badge: dict.settingsModal.autoStandupStatusFailed,
+        badgeTone: 'rose',
+      });
+    }
+    return opts;
+  }, [
+    parabolConnections,
+    config.parabolConnectionId,
+    dict.settingsModal.defaultLabel,
+    dict.settingsModal.autoStandupStatusFailed,
+  ]);
 
   const meetingOptions = useMemo<SelectOption<string>[]>(() => {
     const opts: SelectOption<string>[] = meetings.map((m) => ({
@@ -210,7 +270,7 @@ export function AutoStandupSection({
 
   const isSelectedMeetingMissing = Boolean(
     meetingsLoaded &&
-    activeParabolConn &&
+    isAccountUsable &&
     config.parabolMeetingId &&
     !meetings.some((m) => m.id === config.parabolMeetingId),
   );
@@ -228,11 +288,22 @@ export function AutoStandupSection({
     });
   };
 
+  const handleSelectAccount = (connectionId: string) => {
+    setMeetingsLoaded(false);
+    setConfig((prev) => ({
+      ...prev,
+      parabolConnectionId: connectionId,
+      parabolMeetingId: null,
+      parabolMeetingName: null,
+      parabolPromptId: null,
+    }));
+  };
+
   const handleSelectMeeting = (meetingId: string) => {
     const selected = meetings.find((m) => m.id === meetingId);
     setConfig((prev) => ({
       ...prev,
-      parabolConnectionId: activeParabolConn?.id ?? prev.parabolConnectionId,
+      parabolConnectionId: effectiveConnectionId || prev.parabolConnectionId,
       parabolMeetingId: meetingId,
       parabolMeetingName: selected?.name ?? prev.parabolMeetingName,
       parabolPromptId: selected?.prompts[0]?.id ?? null,
@@ -248,7 +319,8 @@ export function AutoStandupSection({
         timezone: config.timezone,
         runTime: config.runTime,
         weekdays: config.weekdays,
-        parabolConnectionId: activeParabolConn?.id ?? config.parabolConnectionId ?? null,
+        reportPlatform: config.reportPlatform,
+        parabolConnectionId: effectiveConnectionId || null,
         parabolMeetingId: config.parabolMeetingId,
         parabolMeetingName: config.parabolMeetingName,
         parabolPromptId: config.parabolPromptId,
@@ -292,10 +364,10 @@ export function AutoStandupSection({
   const readinessItems = [
     { label: dict.settingsModal.autoStandupReadinessGithub, ok: hasActiveGithub },
     { label: dict.settingsModal.autoStandupReadinessAi, ok: hasActiveAi },
-    { label: dict.settingsModal.autoStandupReadinessParabol, ok: Boolean(activeParabolConn) },
+    { label: dict.settingsModal.autoStandupReadinessParabol, ok: isAccountUsable },
     {
       label: dict.settingsModal.autoStandupReadinessMeeting,
-      ok: Boolean(config.parabolMeetingId) && !isSelectedMeetingMissing,
+      ok: Boolean(config.parabolMeetingId) && isAccountUsable && !isSelectedMeetingMissing,
     },
   ];
 
@@ -456,6 +528,40 @@ export function AutoStandupSection({
           </div>
         </div>
 
+        {/* Reporting Platform & Connected Account */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Select
+            id="auto-standup-platform"
+            label={dict.settingsModal.autoStandupPlatformLabel}
+            value={config.reportPlatform}
+            options={platformOptions}
+            onChange={(reportPlatform) => setConfig((prev) => ({ ...prev, reportPlatform }))}
+            disabled={isBusy}
+          />
+          <Select
+            id="auto-standup-account"
+            label={dict.settingsModal.autoStandupAccountLabel}
+            value={effectiveConnectionId}
+            options={accountOptions}
+            onChange={handleSelectAccount}
+            disabled={isBusy || accountOptions.length === 0}
+            placeholder={dict.settingsModal.autoStandupAccountPlaceholder}
+          />
+        </div>
+
+        {parabolConnections.length === 0 && (
+          <p className="text-xs text-amber-300 leading-relaxed">
+            {dict.settingsModal.autoStandupNoAccountsWarning}
+          </p>
+        )}
+
+        {isSelectedAccountMissing && (
+          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{dict.settingsModal.autoStandupAccountMissingWarning}</span>
+          </div>
+        )}
+
         {/* Target Parabol Meeting */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -464,8 +570,8 @@ export function AutoStandupSection({
             </span>
             <button
               type="button"
-              disabled={!activeParabolConn || isLoadingMeetings || isBusy}
-              onClick={() => void loadMeetings(true)}
+              disabled={!isAccountUsable || isLoadingMeetings || isBusy}
+              onClick={() => void loadMeetings(effectiveConnectionId, true)}
               className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors cursor-pointer disabled:opacity-45"
             >
               <RefreshCw
@@ -481,11 +587,11 @@ export function AutoStandupSection({
             value={config.parabolMeetingId ?? ''}
             options={meetingOptions}
             onChange={handleSelectMeeting}
-            disabled={!activeParabolConn || isBusy}
+            disabled={!isAccountUsable || isBusy}
             placeholder={dict.settingsModal.autoStandupMeetingPlaceholder}
           />
 
-          {meetingsLoaded && activeParabolConn && meetings.length === 0 && (
+          {meetingsLoaded && isAccountUsable && meetings.length === 0 && (
             <p className="text-xs text-amber-300 leading-relaxed">
               {dict.settingsModal.autoStandupNoActiveMeetings}
             </p>

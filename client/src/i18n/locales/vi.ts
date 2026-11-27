@@ -499,7 +499,14 @@ export const vi: TranslationDictionary = {
     autoStandupTimezoneLabel: 'Múi giờ',
     autoStandupWeekdaysLabel: 'Ngày áp dụng',
     autoStandupWeekdayLabels: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
-    autoStandupMeetingLabel: 'Cuộc họp Parabol mục tiêu',
+    autoStandupPlatformLabel: 'Nền tảng báo cáo',
+    autoStandupAccountLabel: 'Tài khoản báo cáo',
+    autoStandupAccountPlaceholder: 'Chọn tài khoản đã kết nối...',
+    autoStandupAccountMissingWarning:
+      'Tài khoản đã lưu không còn tồn tại hoặc đã bị ngắt kết nối. Vui lòng chọn tài khoản khác.',
+    autoStandupNoAccountsWarning:
+      'Chưa có tài khoản Parabol nào đang hoạt động. Hãy kết nối trong tab Báo cáo & AI.',
+    autoStandupMeetingLabel: 'Cuộc họp mục tiêu',
     autoStandupMeetingPlaceholder: 'Chọn một cuộc họp Standup đang mở...',
     autoStandupRefreshMeetingsBtn: 'Tải lại danh sách',
     autoStandupMeetingMissingWarning:

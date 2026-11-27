@@ -590,6 +590,11 @@ export interface SettingsModalDictionary {
   autoStandupTimezoneLabel: string;
   autoStandupWeekdaysLabel: string;
   autoStandupWeekdayLabels: readonly [string, string, string, string, string, string, string];
+  autoStandupPlatformLabel: string;
+  autoStandupAccountLabel: string;
+  autoStandupAccountPlaceholder: string;
+  autoStandupAccountMissingWarning: string;
+  autoStandupNoAccountsWarning: string;
   autoStandupMeetingLabel: string;
   autoStandupMeetingPlaceholder: string;
   autoStandupRefreshMeetingsBtn: string;

@@ -261,11 +261,14 @@ export interface SubmitParabolStandupResponse {
 
 export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
 
+export type ReportPlatformType = 'PARABOL';
+
 export interface AutoStandupConfig {
   enabled: boolean;
   timezone: string;
   runTime: string;
   weekdays: number[];
+  reportPlatform: ReportPlatformType;
   parabolConnectionId: string | null;
   parabolMeetingId: string | null;
   parabolMeetingName: string | null;
@@ -322,6 +325,7 @@ export interface UpdateAutoStandupConfigInput {
   timezone: string;
   runTime: string;
   weekdays: number[];
+  reportPlatform?: ReportPlatformType;
   parabolConnectionId?: string | null;
   parabolMeetingId?: string | null;
   parabolMeetingName?: string | null;

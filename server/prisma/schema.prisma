@@ -273,6 +273,7 @@ model AutoStandupConfig {
   timezone            String   @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
   runTime             String   @default("20:00") @map("run_time") @db.VarChar(5)
   weekdays            Int[]    @default([1, 2, 3, 4, 5])
+  reportPlatform      String   @default("PARABOL") @map("report_platform") @db.VarChar(32)
   parabolConnectionId String?  @map("parabol_connection_id")
   parabolMeetingId    String?  @map("parabol_meeting_id") @db.VarChar(160)
   parabolMeetingName  String?  @map("parabol_meeting_name") @db.VarChar(200)

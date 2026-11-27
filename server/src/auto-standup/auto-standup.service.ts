@@ -39,11 +39,14 @@ export interface AutoStandupReadiness {
   parabolMeetingSelected: boolean;
 }
 
+export type ReportPlatformType = 'PARABOL';
+
 export interface AutoStandupConfigView {
   enabled: boolean;
   timezone: string;
   runTime: string;
   weekdays: number[];
+  reportPlatform: ReportPlatformType;
   parabolConnectionId: string | null;
   parabolMeetingId: string | null;
   parabolMeetingName: string | null;
@@ -168,6 +171,7 @@ export class AutoStandupService {
         timezone,
         runTime: dto.runTime.trim(),
         weekdays,
+        reportPlatform: dto.reportPlatform ?? 'PARABOL',
         parabolConnectionId: dto.parabolConnectionId ?? null,
         parabolMeetingId: parsedMeetingId,
         parabolMeetingName: verifiedMeetingName,
@@ -180,6 +184,7 @@ export class AutoStandupService {
         timezone,
         runTime: dto.runTime.trim(),
         weekdays,
+        reportPlatform: dto.reportPlatform ?? 'PARABOL',
         parabolConnectionId: dto.parabolConnectionId ?? null,
         parabolMeetingId: parsedMeetingId,
         parabolMeetingName: verifiedMeetingName,
@@ -692,6 +697,7 @@ export class AutoStandupService {
         timezone: DEFAULT_AUTO_STANDUP_TIMEZONE,
         runTime: DEFAULT_AUTO_STANDUP_TIME,
         weekdays: [...DEFAULT_AUTO_STANDUP_WEEKDAYS],
+        reportPlatform: 'PARABOL',
         parabolConnectionId: null,
         parabolMeetingId: null,
         parabolMeetingName: null,
@@ -707,6 +713,7 @@ export class AutoStandupService {
       timezone: raw.timezone,
       runTime: raw.runTime,
       weekdays: raw.weekdays,
+      reportPlatform: raw.reportPlatform === 'PARABOL' ? 'PARABOL' : 'PARABOL',
       parabolConnectionId: raw.parabolConnectionId,
       parabolMeetingId: raw.parabolMeetingId,
       parabolMeetingName: raw.parabolMeetingName,

@@ -16,6 +16,7 @@ describe('AutoStandupService', () => {
     timezone: 'Asia/Ho_Chi_Minh',
     runTime: '20:00',
     weekdays: [1, 2, 3, 4, 5],
+    reportPlatform: 'PARABOL',
     parabolConnectionId: 'pbl-conn-1',
     parabolMeetingId: 'meeting-123',
     parabolMeetingName: 'Daily Team Standup',

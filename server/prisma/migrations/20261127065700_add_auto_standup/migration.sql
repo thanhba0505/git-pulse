@@ -6,6 +6,7 @@ CREATE TABLE "auto_standup_configs" (
     "timezone" VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
     "run_time" VARCHAR(5) NOT NULL DEFAULT '20:00',
     "weekdays" INTEGER[] DEFAULT ARRAY[1, 2, 3, 4, 5]::INTEGER[],
+    "report_platform" VARCHAR(32) NOT NULL DEFAULT 'PARABOL',
     "parabol_connection_id" TEXT,
     "parabol_meeting_id" VARCHAR(160),
     "parabol_meeting_name" VARCHAR(200),

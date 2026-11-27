@@ -496,7 +496,14 @@ export const en: TranslationDictionary = {
     autoStandupTimezoneLabel: 'Timezone',
     autoStandupWeekdaysLabel: 'Active days',
     autoStandupWeekdayLabels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-    autoStandupMeetingLabel: 'Target Parabol meeting',
+    autoStandupPlatformLabel: 'Reporting platform',
+    autoStandupAccountLabel: 'Platform account',
+    autoStandupAccountPlaceholder: 'Select a connected account...',
+    autoStandupAccountMissingWarning:
+      'The saved account no longer exists or was disconnected. Please select another account.',
+    autoStandupNoAccountsWarning:
+      'No active Parabol account found. Connect one in the Reports & AI tab.',
+    autoStandupMeetingLabel: 'Target meeting',
     autoStandupMeetingPlaceholder: 'Select an active Standup meeting...',
     autoStandupRefreshMeetingsBtn: 'Refresh list',
     autoStandupMeetingMissingWarning:

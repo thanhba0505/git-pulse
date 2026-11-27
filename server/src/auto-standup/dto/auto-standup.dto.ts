@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -42,6 +43,11 @@ export class UpdateAutoStandupConfigDto {
   @Min(1, { each: true })
   @Max(7, { each: true })
   weekdays!: number[];
+
+  @ApiPropertyOptional({ enum: ['PARABOL'], example: 'PARABOL' })
+  @IsOptional()
+  @IsIn(['PARABOL'])
+  reportPlatform?: 'PARABOL';
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
