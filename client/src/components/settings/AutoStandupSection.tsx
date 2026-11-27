@@ -14,6 +14,7 @@ import { api } from '../../lib/api';
 import { Input } from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select, SelectOption } from '../ui/Select';
+import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import { useToast } from '../ui/Toast';
 import {
   AlertTriangle,
@@ -438,39 +439,15 @@ export function AutoStandupSection({
         </div>
 
         {/* Master switch */}
-        <div className="rounded-xl bg-[#253349]/60 border border-slate-600/70 px-4 py-3 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <label
-              htmlFor="settings-auto-standup-enabled"
-              className="block text-xs font-medium text-slate-200 cursor-pointer"
-            >
-              {dict.settingsModal.autoStandupEnabledLabel}
-            </label>
-            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-              {dict.settingsModal.autoStandupEnabledDesc}
-            </p>
-          </div>
-          <button
-            id="settings-auto-standup-enabled"
-            type="button"
-            role="switch"
-            aria-checked={config.enabled}
-            disabled={isBusy}
-            onClick={() => setConfig((prev) => ({ ...prev, enabled: !prev.enabled }))}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-              config.enabled
-                ? 'bg-sky-500 border-sky-400'
-                : 'bg-slate-700 border-slate-500 hover:border-slate-400'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                config.enabled ? 'translate-x-5' : 'translate-x-1'
-              }`}
-            />
-          </button>
-        </div>
+        <ToggleSwitchRow
+          id="settings-auto-standup-enabled"
+          label={dict.settingsModal.autoStandupEnabledLabel}
+          description={dict.settingsModal.autoStandupEnabledDesc}
+          checked={config.enabled}
+          disabled={isBusy}
+          onChange={(enabled) => setConfig((prev) => ({ ...prev, enabled }))}
+          className="rounded-xl bg-[#253349]/60 border border-slate-600/70"
+        />
 
         {/* Schedule & Timezone */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -29,6 +29,8 @@ export const AUTO_STANDUP_CRON_ENDPOINT = '/internal/cron/daily-standup-tick';
 const MAX_USERS_PER_TICK = 5;
 const TICK_TIME_BUDGET_MS = 22_000;
 const STALE_RUNNING_LOCK_MS = 3 * 60 * 1000;
+const PARABOL_MEETING_MISSING_MSG =
+  'Meeting Parabol đã chọn không còn tồn tại hoặc đã kết thúc. Vui lòng chọn meeting khác trong Cài đặt.';
 
 export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
 
@@ -280,7 +282,7 @@ export class AutoStandupService {
   }
 
   /**
-   * Executes one scheduled 15-minute tick across all due users within Vercel's timeout budget.
+   * Executes one scheduled tick across all due users within Vercel's timeout budget.
    */
   async runScheduledTick(now = new Date()): Promise<CronTickSummary> {
     const startedAt = Date.now();
@@ -411,61 +413,19 @@ export class AutoStandupService {
         });
       }
 
-      // 3. Summarize with user's active BYOK AI provider
-      const resolvedAi = await this.aiService.resolveActiveAiEngine(config.userId);
-      const userSettings = await this.settingsService.getSettings(config.userId);
-      const aiResult = await this.aiService.summarize(
-        config.userId,
-        {
-          prs: prsPayload,
-          engine: resolvedAi.engine,
-          connectionId: resolvedAi.connectionId,
-          model: resolvedAi.model,
-          tone: 'STANDUP_BULLETS',
-          customPrompt: userSettings.customPrompt ?? undefined,
-        },
-        undefined,
-        { saveToHistory: true },
-      );
-
-      const bullets =
-        aiResult.bullets && aiResult.bullets.length > 0
-          ? aiResult.bullets
-          : parseStandupBullets(aiResult.rawText || '');
-
-      if (bullets.length === 0) {
-        throw new AutoStandupStageError(
-          'AI_EMPTY_SUMMARY',
-          'AI không tạo được nội dung gạch đầu dòng hợp lệ cho Standup.',
-        );
-      }
-
-      const rawLines = (aiResult.rawText || '')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-      const parabolLines = (rawLines.length > 0 ? rawLines : bullets).slice(0, 30);
-
-      // 4. Submit to Parabol (Draft or Share based on user setting)
-      const submitResult = await this.parabolService.submitStandup(config.userId, {
-        connectionId: parabolTarget.connectionId,
-        meetingId: parabolTarget.meeting.id,
-        promptId: parabolTarget.promptId,
-        bullets: parabolLines,
-        shareImmediately: config.shareImmediately,
-      });
+      const submission = await this.generateAndSubmitStandup(config, parabolTarget, prsPayload);
 
       return await this.finalizeRun(runId, config.userId, {
         status: 'SUCCESS',
         prCount: prsPayload.length,
         commitCount,
-        summaryPreview: bullets.map((b) => `• ${b}`).join('\n'),
-        reportHistoryId: aiResult.reportId ?? null,
-        parabolMeetingId: submitResult.meetingId,
-        parabolMeetingName: submitResult.meetingName,
-        parabolMeetingUrl: submitResult.meetingUrl,
-        parabolResponseId: submitResult.responseId,
-        parabolShared: submitResult.shared,
+        summaryPreview: submission.summaryPreview,
+        reportHistoryId: submission.reportHistoryId,
+        parabolMeetingId: submission.meetingId,
+        parabolMeetingName: submission.meetingName,
+        parabolMeetingUrl: submission.meetingUrl,
+        parabolResponseId: submission.responseId,
+        parabolShared: submission.shared,
         errorCode: null,
         errorMessage: null,
         durationMs: Date.now() - startedAt,
@@ -483,6 +443,64 @@ export class AutoStandupService {
         durationMs: Date.now() - startedAt,
       });
     }
+  }
+
+  private async generateAndSubmitStandup(
+    config: AutoStandupConfig,
+    parabolTarget: VerifiedParabolTarget,
+    prsPayload: Array<{ repo: string; title: string; commits: string[] }>,
+  ) {
+    const resolvedAi = await this.aiService.resolveActiveAiEngine(config.userId);
+    const userSettings = await this.settingsService.getSettings(config.userId);
+    const aiResult = await this.aiService.summarize(
+      config.userId,
+      {
+        prs: prsPayload,
+        engine: resolvedAi.engine,
+        connectionId: resolvedAi.connectionId,
+        model: resolvedAi.model,
+        tone: 'STANDUP_BULLETS',
+        customPrompt: userSettings.customPrompt ?? undefined,
+      },
+      undefined,
+      { saveToHistory: true },
+    );
+
+    const bullets =
+      aiResult.bullets && aiResult.bullets.length > 0
+        ? aiResult.bullets
+        : parseStandupBullets(aiResult.rawText || '');
+
+    if (bullets.length === 0) {
+      throw new AutoStandupStageError(
+        'AI_EMPTY_SUMMARY',
+        'AI không tạo được nội dung gạch đầu dòng hợp lệ cho Standup.',
+      );
+    }
+
+    const rawLines = (aiResult.rawText || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const parabolLines = (rawLines.length > 0 ? rawLines : bullets).slice(0, 30);
+
+    const submitResult = await this.parabolService.submitStandup(config.userId, {
+      connectionId: parabolTarget.connectionId,
+      meetingId: parabolTarget.meeting.id,
+      promptId: parabolTarget.promptId,
+      bullets: parabolLines,
+      shareImmediately: config.shareImmediately,
+    });
+
+    return {
+      summaryPreview: bullets.map((b) => `• ${b}`).join('\n'),
+      reportHistoryId: aiResult.reportId ?? null,
+      meetingId: submitResult.meetingId,
+      meetingName: submitResult.meetingName,
+      meetingUrl: submitResult.meetingUrl,
+      responseId: submitResult.responseId,
+      shared: submitResult.shared,
+    };
   }
 
   private async verifyParabolTargetOrThrow(
@@ -508,10 +526,7 @@ export class AutoStandupService {
     } catch (error) {
       const classified = classifyStandupError(error);
       if (classified.code === 'PARABOL_NOT_FOUND' || classified.code === 'STANDUP_HTTP_ERROR') {
-        throw new AutoStandupStageError(
-          'PARABOL_MEETING_NOT_FOUND',
-          'Meeting Parabol đã chọn không còn tồn tại hoặc đã kết thúc. Vui lòng chọn meeting khác trong Cài đặt.',
-        );
+        throw new AutoStandupStageError('PARABOL_MEETING_NOT_FOUND', PARABOL_MEETING_MISSING_MSG);
       }
       throw new AutoStandupStageError(classified.code, classified.message);
     }
@@ -525,10 +540,7 @@ export class AutoStandupService {
 
     const meeting = standups.meetings.find((item) => item.id === meetingId.trim());
     if (!meeting) {
-      throw new AutoStandupStageError(
-        'PARABOL_MEETING_NOT_FOUND',
-        'Meeting Parabol đã chọn không còn tồn tại hoặc đã kết thúc. Vui lòng chọn meeting khác trong Cài đặt.',
-      );
+      throw new AutoStandupStageError('PARABOL_MEETING_NOT_FOUND', PARABOL_MEETING_MISSING_MSG);
     }
 
     const prompt =
@@ -713,7 +725,7 @@ export class AutoStandupService {
       timezone: raw.timezone,
       runTime: raw.runTime,
       weekdays: raw.weekdays,
-      reportPlatform: raw.reportPlatform === 'PARABOL' ? 'PARABOL' : 'PARABOL',
+      reportPlatform: 'PARABOL' as const,
       parabolConnectionId: raw.parabolConnectionId,
       parabolMeetingId: raw.parabolMeetingId,
       parabolMeetingName: raw.parabolMeetingName,
