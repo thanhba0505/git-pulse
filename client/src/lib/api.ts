@@ -3,6 +3,8 @@ import {
   AiEngine,
   AiModelOption,
   AiProviderType,
+  AutoStandupRun,
+  AutoStandupWorkspaceState,
   CreateMcpKeyResponse,
   FetchPreferences,
   GitHubWorkspacesResponse,
@@ -16,6 +18,7 @@ import {
   SubmitParabolStandupResponse,
   TaskColor,
   TrackingTask,
+  UpdateAutoStandupConfigInput,
   User,
   UserSettingsResponse,
 } from '../types';
@@ -410,6 +413,18 @@ export const api = {
     revokeKey: (id: string) =>
       fetchJson<{ success: boolean }>(`/mcp/keys/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+      }),
+  },
+  autoStandup: {
+    getState: () => fetchJson<AutoStandupWorkspaceState>('/auto-standup'),
+    updateConfig: (dto: UpdateAutoStandupConfigInput) =>
+      fetchJson<AutoStandupWorkspaceState>('/auto-standup/config', {
+        method: 'PUT',
+        body: JSON.stringify(dto),
+      }),
+    runNow: () =>
+      fetchJson<{ run: AutoStandupRun }>('/auto-standup/run-now', {
+        method: 'POST',
       }),
   },
 };

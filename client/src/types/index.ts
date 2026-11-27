@@ -258,3 +258,73 @@ export interface SubmitParabolStandupResponse {
   shared: boolean;
   sharedAt: string | null;
 }
+
+export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
+
+export interface AutoStandupConfig {
+  enabled: boolean;
+  timezone: string;
+  runTime: string;
+  weekdays: number[];
+  parabolConnectionId: string | null;
+  parabolMeetingId: string | null;
+  parabolMeetingName: string | null;
+  parabolPromptId: string | null;
+  shareImmediately: boolean;
+  lastRunAt: string | null;
+  lastStatus: AutoStandupRunStatus | null;
+}
+
+export interface AutoStandupReadiness {
+  githubReady: boolean;
+  aiReady: boolean;
+  parabolReady: boolean;
+  parabolMeetingSelected: boolean;
+}
+
+export interface AutoStandupRun {
+  id: string;
+  runDate: string;
+  status: AutoStandupRunStatus;
+  source: 'CRON' | 'MANUAL';
+  prCount: number;
+  commitCount: number;
+  summaryPreview: string | null;
+  reportHistoryId: string | null;
+  parabolMeetingId: string | null;
+  parabolMeetingName: string | null;
+  parabolMeetingUrl: string | null;
+  parabolResponseId: string | null;
+  parabolShared: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CronSyncStatus {
+  synced: boolean;
+  enabled: boolean | null;
+  targetUrl?: string;
+  error?: string;
+}
+
+export interface AutoStandupWorkspaceState {
+  config: AutoStandupConfig;
+  readiness: AutoStandupReadiness;
+  runs: AutoStandupRun[];
+  cronSync?: CronSyncStatus;
+}
+
+export interface UpdateAutoStandupConfigInput {
+  enabled: boolean;
+  timezone: string;
+  runTime: string;
+  weekdays: number[];
+  parabolConnectionId?: string | null;
+  parabolMeetingId?: string | null;
+  parabolMeetingName?: string | null;
+  parabolPromptId?: string | null;
+  shareImmediately?: boolean;
+}

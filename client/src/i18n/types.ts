@@ -475,6 +475,7 @@ export interface SettingsModalDictionary {
   tabFetch: string;
   tabDisplay: string;
   tabReports: string;
+  tabAutoStandup: string;
   tabGeneral: string;
   workspaceSection: string;
   includePersonalLabel: string;
@@ -574,6 +575,47 @@ export interface SettingsModalDictionary {
   mcpConfigSnippetTitle: string;
   mcpLastUsedLabel: string;
   mcpNeverUsed: string;
+  autoStandupSection: string;
+  autoStandupTitle: string;
+  autoStandupDesc: string;
+  autoStandupEnabledLabel: string;
+  autoStandupEnabledDesc: string;
+  autoStandupActiveBadge: string;
+  autoStandupPausedBadge: string;
+  autoStandupReadinessGithub: string;
+  autoStandupReadinessAi: string;
+  autoStandupReadinessParabol: string;
+  autoStandupReadinessMeeting: string;
+  autoStandupRunTimeLabel: string;
+  autoStandupTimezoneLabel: string;
+  autoStandupWeekdaysLabel: string;
+  autoStandupWeekdayLabels: readonly [string, string, string, string, string, string, string];
+  autoStandupMeetingLabel: string;
+  autoStandupMeetingPlaceholder: string;
+  autoStandupRefreshMeetingsBtn: string;
+  autoStandupMeetingMissingWarning: string;
+  autoStandupNoActiveMeetings: string;
+  autoStandupDeliveryModeLabel: string;
+  autoStandupModeDraft: string;
+  autoStandupModeShare: string;
+  autoStandupSaveBtn: string;
+  autoStandupSavingBtn: string;
+  autoStandupRunNowBtn: string;
+  autoStandupRunningBtn: string;
+  autoStandupSavedToast: string;
+  autoStandupCronSyncErrorToast: string;
+  autoStandupRunSuccessToast: string;
+  autoStandupRunSkippedToast: string;
+  autoStandupRunFailedToast: string;
+  autoStandupHistoryTitle: string;
+  autoStandupHistoryEmpty: string;
+  autoStandupStatusSuccess: string;
+  autoStandupStatusSkipped: string;
+  autoStandupStatusFailed: string;
+  autoStandupStatusRunning: string;
+  autoStandupViewMeetingBtn: string;
+  autoStandupDraftBadge: string;
+  autoStandupSharedBadge: string;
 }
 
 export interface ReportConnectModalDictionary {

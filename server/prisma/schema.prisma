@@ -52,9 +52,11 @@ model User {
   parabolConnections ParabolConnection[]
   mcpApiKeys         McpApiKey[]
   settings           UserSettings?
-  reports       ReportHistory[]
-  bookmarks     GitRepoBookmark[]
-  trackingTasks TrackingTask[]
+  reports            ReportHistory[]
+  bookmarks          GitRepoBookmark[]
+  trackingTasks      TrackingTask[]
+  autoStandupConfig  AutoStandupConfig?
+  autoStandupRuns    AutoStandupRun[]
 
   @@map("users")
 }
@@ -261,4 +263,52 @@ model McpApiKey {
 
   @@index([userId, revokedAt])
   @@map("mcp_api_keys")
+}
+
+model AutoStandupConfig {
+  id                  String   @id @default(uuid())
+  userId              String   @unique @map("user_id")
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enabled             Boolean  @default(false)
+  timezone            String   @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  runTime             String   @default("20:00") @map("run_time") @db.VarChar(5)
+  weekdays            Int[]    @default([1, 2, 3, 4, 5])
+  parabolConnectionId String?  @map("parabol_connection_id")
+  parabolMeetingId    String?  @map("parabol_meeting_id") @db.VarChar(160)
+  parabolMeetingName  String?  @map("parabol_meeting_name") @db.VarChar(200)
+  parabolPromptId     String?  @map("parabol_prompt_id") @db.VarChar(160)
+  shareImmediately    Boolean  @default(false) @map("share_immediately")
+  lastRunAt           DateTime? @map("last_run_at")
+  lastStatus          String?  @map("last_status") @db.VarChar(32)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("auto_standup_configs")
+}
+
+model AutoStandupRun {
+  id                 String   @id @default(uuid())
+  userId             String   @map("user_id")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  runDate            String   @map("run_date") @db.VarChar(10)
+  status             String   @db.VarChar(32)
+  source             String   @default("CRON") @db.VarChar(16)
+  prCount            Int      @default(0) @map("pr_count")
+  commitCount        Int      @default(0) @map("commit_count")
+  summaryPreview     String?  @map("summary_preview") @db.Text
+  reportHistoryId    String?  @map("report_history_id")
+  parabolMeetingId   String?  @map("parabol_meeting_id") @db.VarChar(160)
+  parabolMeetingName String?  @map("parabol_meeting_name") @db.VarChar(200)
+  parabolMeetingUrl  String?  @map("parabol_meeting_url") @db.VarChar(500)
+  parabolResponseId  String?  @map("parabol_response_id") @db.VarChar(160)
+  parabolShared      Boolean  @default(false) @map("parabol_shared")
+  errorCode          String?  @map("error_code") @db.VarChar(64)
+  errorMessage       String?  @map("error_message") @db.Text
+  durationMs         Int?     @map("duration_ms")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, runDate])
+  @@index([userId, createdAt])
+  @@map("auto_standup_runs")
 }

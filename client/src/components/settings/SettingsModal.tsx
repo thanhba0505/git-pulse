@@ -15,10 +15,12 @@ import { getPrStateStyle, formatExpiration } from '../../lib/activity-utils';
 import { useAmbientMotionPreference } from '../../lib/motion-preference';
 import { ModalDialog } from '../ui/ModalDialog';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { AutoStandupSection } from './AutoStandupSection';
 import { McpKeysSection } from './McpKeysSection';
 import {
   AlertCircle,
   Building2,
+  CalendarClock,
   Check,
   FileText,
   GitBranch,
@@ -38,7 +40,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type SettingsTabKey = 'fetch' | 'display' | 'reports' | 'general';
+export type SettingsTabKey = 'fetch' | 'display' | 'reports' | 'auto-standup' | 'general';
 export type SettingsSectionAnchor = 'ai-prompt' | 'report-delivery';
 
 interface SettingsModalProps {
@@ -241,6 +243,7 @@ export function SettingsModal({
     { key: 'fetch', label: dict.settingsModal.tabFetch, Icon: SlidersHorizontal },
     { key: 'display', label: dict.settingsModal.tabDisplay, Icon: LayoutGrid },
     { key: 'reports', label: dict.settingsModal.tabReports, Icon: FileText },
+    { key: 'auto-standup', label: dict.settingsModal.tabAutoStandup, Icon: CalendarClock },
     { key: 'general', label: dict.settingsModal.tabGeneral, Icon: User },
   ];
 
@@ -1028,7 +1031,26 @@ export function SettingsModal({
           </section>
         </div>
 
-        {/* TAB 4: ACCOUNTS & AI PROVIDERS */}
+        {/* TAB 4: AUTO DAILY STANDUP */}
+        <div
+          role="tabpanel"
+          aria-labelledby="settings-tab-auto-standup"
+          hidden={activeTab !== 'auto-standup'}
+          className={activeTab === 'auto-standup' ? 'space-y-6' : 'hidden'}
+        >
+          <AutoStandupSection
+            isOpen={isOpen}
+            isActiveTab={activeTab === 'auto-standup'}
+            hasActiveGithub={accounts.some(
+              (acc) => !acc.tokenStatus || acc.tokenStatus === 'ACTIVE',
+            )}
+            hasActiveAi={aiConnections.some((conn) => conn.status === 'ACTIVE')}
+            parabolConnections={parabolConnections}
+            onError={setError}
+          />
+        </div>
+
+        {/* TAB 5: ACCOUNTS & AI PROVIDERS */}
         <div
           role="tabpanel"
           aria-labelledby="settings-tab-general"
