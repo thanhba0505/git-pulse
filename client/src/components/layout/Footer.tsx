@@ -5,7 +5,7 @@ import { useTranslation } from '../../i18n';
 
 export function Footer() {
   const { dict } = useTranslation();
-  const version = process.env.NEXT_PUBLIC_APP_VERSION ?? '0.4.0';
+  const version = process.env.NEXT_PUBLIC_APP_VERSION ?? '0.12.0';
 
   return (
     <footer className="relative z-20 shrink-0 border-t border-white/[0.12] bg-[#0F172A]/82 py-3.5 sm:py-4 text-center font-mono text-xs text-slate-400 backdrop-blur-xl">

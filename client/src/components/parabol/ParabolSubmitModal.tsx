@@ -94,12 +94,12 @@ export function ParabolSubmitModal({
           setSelectedPromptId('');
         }
       } catch (err) {
-        setError((err as Error).message || 'Failed to load Parabol Standups.');
+        setError((err as Error).message || dict.parabolModal.loadStandupsError);
       } finally {
         setIsLoadingMeetings(false);
       }
     },
-    [selectedMeetingId],
+    [dict.parabolModal.loadStandupsError, selectedMeetingId],
   );
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export function ParabolSubmitModal({
   const meetingOptions: SelectOption<string>[] = meetings.map((m) => ({
     value: m.id,
     label: `${m.name} (${m.teamName})`,
-    description: `${m.prompts.length} prompt(s)`,
+    description: t('parabolModal.promptsCountLabel', { count: m.prompts.length }),
   }));
 
   const promptOptions: SelectOption<string>[] = activePrompts.map((p) => {
@@ -183,7 +183,7 @@ export function ParabolSubmitModal({
       });
       await loadStandups();
     } catch (err) {
-      setError((err as Error).message || 'Failed to verify Parabol token.');
+      setError((err as Error).message || dict.parabolModal.verifyError);
     } finally {
       setIsConnecting(false);
     }
@@ -221,7 +221,7 @@ export function ParabolSubmitModal({
       onSubmitted?.(res);
       onClose();
     } catch (err) {
-      setError((err as Error).message || 'Failed to submit standup to Parabol.');
+      setError((err as Error).message || dict.parabolModal.submitError);
     } finally {
       setIsSubmitting(false);
     }

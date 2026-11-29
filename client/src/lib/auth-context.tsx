@@ -1,8 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { User } from '../types';
-import { api } from './api';
+import { api, setStoredToken } from './api';
 
 export interface DevUser {
   id: string;
@@ -70,8 +70,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await api.auth.me();
-      setUser(res.user);
+      const res = await api.auth.session();
+      if (!res.authenticated || !res.user) {
+        setStoredToken(null);
+        setUser(null);
+      } else {
+        setUser(res.user);
+      }
     } catch {
       setUser(null);
     } finally {
@@ -83,7 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (username: string, password?: string) => {
+  const login = useCallback(async (username: string, password?: string) => {
     try {
       const res = await api.auth.login(username, password);
       setUser(res.user);
@@ -91,9 +96,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  };
+  }, []);
 
-  const register = async (username: string, email: string, password: string) => {
+  const register = useCallback(async (username: string, email: string, password: string) => {
     try {
       const res = await api.auth.register(username, email, password);
       setUser(res.user);
@@ -101,34 +106,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  };
+  }, []);
 
-  const forgotPassword = async (email: string) => {
+  const forgotPassword = useCallback(async (email: string) => {
     try {
       const res = await api.auth.forgotPassword(email);
       return { success: true, message: res.message };
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  };
+  }, []);
 
-  const loginWithGoogle = async (payload: {
-    email?: string;
-    name?: string;
-    googleId?: string;
-    credential?: string;
-  }) => {
-    try {
-      const res = await api.auth.googleLogin(payload);
-      setUser(res.user);
-      setIsGoogleChooserOpen(false);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: (err as Error).message };
-    }
-  };
+  const loginWithGoogle = useCallback(
+    async (payload: { email?: string; name?: string; googleId?: string; credential?: string }) => {
+      try {
+        const res = await api.auth.googleLogin(payload);
+        setUser(res.user);
+        setIsGoogleChooserOpen(false);
+        return { success: true };
+      } catch (err) {
+        return { success: false, error: (err as Error).message };
+      }
+    },
+    [],
+  );
 
-  const loginWithSso = async (code: string, codeVerifier: string) => {
+  const loginWithSso = useCallback(async (code: string, codeVerifier: string) => {
     try {
       const res = await api.auth.ssoCallback(code, codeVerifier);
       setUser(res.user);
@@ -136,9 +139,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  };
+  }, []);
 
-  const initiateGatewaySso = async () => {
+  const initiateGatewaySso = useCallback(async () => {
     try {
       const { verifier, challenge } = await generatePkce();
       sessionStorage.setItem('sso_code_verifier', verifier);
@@ -156,9 +159,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await api.auth.logout();
     } finally {
@@ -167,29 +170,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.location.href = '/';
       }
     }
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        isGoogleChooserOpen,
-        openGoogleChooser: () => setIsGoogleChooserOpen(true),
-        closeGoogleChooser: () => setIsGoogleChooserOpen(false),
-        login,
-        register,
-        forgotPassword,
-        loginWithGoogle,
-        loginWithSso,
-        initiateGatewaySso,
-        logout,
-        refreshUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const openGoogleChooser = useCallback(() => setIsGoogleChooserOpen(true), []);
+  const closeGoogleChooser = useCallback(() => setIsGoogleChooserOpen(false), []);
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      isLoading,
+      isGoogleChooserOpen,
+      openGoogleChooser,
+      closeGoogleChooser,
+      login,
+      register,
+      forgotPassword,
+      loginWithGoogle,
+      loginWithSso,
+      initiateGatewaySso,
+      logout,
+      refreshUser,
+    }),
+    [
+      user,
+      isLoading,
+      isGoogleChooserOpen,
+      openGoogleChooser,
+      closeGoogleChooser,
+      login,
+      register,
+      forgotPassword,
+      loginWithGoogle,
+      loginWithSso,
+      initiateGatewaySso,
+      logout,
+      refreshUser,
+    ],
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

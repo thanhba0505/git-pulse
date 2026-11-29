@@ -59,27 +59,40 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function fetchJson<T>(
+  endpoint: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
+  const { timeoutMs = 30000, ...fetchOptions } = options;
   const url = `${API_BASE}${endpoint}`;
   const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
+    ...((fetchOptions.headers as Record<string, string>) || {}),
   };
 
   if (token && !headers['Authorization'] && !headers['authorization']) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...fetchOptions,
+      credentials: 'include',
+      headers,
+      signal: fetchOptions.signal ?? controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
-    if (res.status === 401 && endpoint === '/auth/me') {
+    if (res.status === 401 && (endpoint === '/auth/me' || endpoint === '/auth/session')) {
       setStoredToken(null);
     }
     const errorBody = (await res.json().catch(() => ({}))) as {
@@ -97,6 +110,7 @@ async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promis
 export const api = {
   auth: {
     me: () => fetchJson<{ user: User }>('/auth/me'),
+    session: () => fetchJson<{ authenticated: boolean; user: User | null }>('/auth/session'),
     login: async (username: string, password?: string) => {
       const res = await fetchJson<{ message: string; user: User; token?: string }>('/auth/login', {
         method: 'POST',

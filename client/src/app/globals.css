@@ -90,6 +90,17 @@
   overscroll-behavior: contain;
 }
 
+/* Horizontal tablist scroller without vertical gutter artifacts */
+.gp-tablist-scroll {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.gp-tablist-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 /* Ultra-slim 5px scrollbar for WebKit/Chromium */
 .custom-scrollbar::-webkit-scrollbar,
 .gp-scroll-area::-webkit-scrollbar,

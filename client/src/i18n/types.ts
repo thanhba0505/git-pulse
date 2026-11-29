@@ -197,6 +197,8 @@ export interface AiConsoleDictionary {
   expiresLabel: string;
   noExpiration: string;
   selectedCommitsLabel: string;
+  selectedCommitsRatio: string;
+  selectCommitsHint: string;
   viewCommitsBtn: string;
   generateBtn: string;
   generateSelectedBtn: string;
@@ -252,6 +254,8 @@ export interface StandupDockDictionary {
   reportHistoryBtn: string;
   reportSettingsBtn: string;
   sendToParabolBtn: string;
+  bulletCountLabel: string;
+  clearBtn: string;
 }
 
 export interface ParabolModalDictionary {
@@ -290,6 +294,10 @@ export interface ParabolModalDictionary {
   submittingBtn: string;
   manageConnectionBtn: string;
   connectedAs: string;
+  promptsCountLabel: string;
+  loadStandupsError: string;
+  verifyError: string;
+  submitError: string;
 }
 
 export interface CommandPaletteDictionary {
@@ -404,6 +412,8 @@ export interface HistoryModalDictionary {
   prevPage: string;
   nextPage: string;
   pageInfo: string;
+  loadError: string;
+  retryBtn: string;
 }
 
 export interface CommitModalDictionary {
@@ -635,6 +645,15 @@ export interface SettingsModalDictionary {
   autoStandupRunSkippedToast: string;
   autoStandupRunFailedToast: string;
   autoStandupStatusFailed: string;
+  parabolSwitchError: string;
+  parabolDeleteError: string;
+  autoStandupLoadError: string;
+  autoStandupSaveError: string;
+  autoStandupRunError: string;
+  autoStandupLastRunLabel: string;
+  autoStandupNeverRan: string;
+  autoStandupStatusSuccess: string;
+  autoStandupStatusSkipped: string;
 }
 
 export interface ReportConnectModalDictionary {

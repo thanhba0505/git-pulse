@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { McpKeySummary, McpScope } from '../../types';
 import { useTranslation } from '../../i18n';
 import { api, MCP_ENDPOINT_URL } from '../../lib/api';
+import { Input } from '../ui/Input';
+import { Select, SelectOption } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { Check, Code2, Copy, KeyRound, Loader2, Plus, Terminal, Trash2, X } from 'lucide-react';
 
@@ -273,40 +275,34 @@ export function McpKeysSection({ isOpen, onError }: McpKeysSectionProps) {
           className="p-4 rounded-xl bg-[#253349]/70 border border-slate-600/80 space-y-3.5"
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2 space-y-1.5">
-              <label htmlFor="mcp-key-label" className="block text-xs font-medium text-slate-200">
-                {dict.settingsModal.mcpKeyLabelInput}
-              </label>
-              <input
+            <div className="sm:col-span-2">
+              <Input
                 id="mcp-key-label"
                 type="text"
                 required
                 maxLength={80}
+                label={dict.settingsModal.mcpKeyLabelInput}
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder={dict.settingsModal.mcpKeyLabelPlaceholder}
-                className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#152033] border border-slate-600/85 focus-visible:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-500/25 text-xs text-slate-100 placeholder:text-slate-400 outline-none"
+                className="!min-h-[38px] !py-1.5 !text-xs"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="mcp-key-expiry" className="block text-xs font-medium text-slate-200">
-                {dict.settingsModal.mcpExpiryLabel}
-              </label>
-              <select
+            <div>
+              <Select<string>
                 id="mcp-key-expiry"
-                value={expiryDays}
-                onChange={(e) => setExpiryDays(Number(e.target.value))}
-                className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#152033] border border-slate-600/85 focus-visible:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-500/25 text-xs text-slate-100 outline-none"
-              >
-                {EXPIRY_OPTIONS.map((days) => (
-                  <option key={days} value={days}>
-                    {days === 0
+                label={dict.settingsModal.mcpExpiryLabel}
+                value={String(expiryDays)}
+                onChange={(val) => setExpiryDays(Number(val))}
+                options={EXPIRY_OPTIONS.map((days): SelectOption<string> => ({
+                  value: String(days),
+                  label:
+                    days === 0
                       ? dict.settingsModal.mcpExpiryNever
-                      : t('settingsModal.mcpExpiryDays', { days })}
-                  </option>
-                ))}
-              </select>
+                      : t('settingsModal.mcpExpiryDays', { days }),
+                }))}
+              />
             </div>
           </div>
 
