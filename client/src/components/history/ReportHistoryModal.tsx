@@ -15,15 +15,20 @@ import { ModalDialog } from '../ui/ModalDialog';
 import { HistoryListSkeleton } from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
 import {
+  AlertCircle,
   Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   History,
+  Play,
+  RefreshCw,
   Send,
   Sparkles,
+  Terminal,
   Trash2,
   X,
   XCircle,
@@ -80,7 +85,7 @@ function renderSubmissionStatusBadge(
   );
 }
 
-function getSourceLabel(
+function getSourceBadgeMeta(
   source: ReportSubmissionSource,
   labels: {
     manual: string;
@@ -88,16 +93,16 @@ function getSourceLabel(
     autoCron: string;
     autoManual: string;
   },
-): string {
+): { label: string; Icon: typeof Send } {
   switch (source) {
     case 'MCP':
-      return labels.mcp;
+      return { label: labels.mcp, Icon: Terminal };
     case 'AUTO_CRON':
-      return labels.autoCron;
+      return { label: labels.autoCron, Icon: Clock };
     case 'AUTO_MANUAL':
-      return labels.autoManual;
+      return { label: labels.autoManual, Icon: Play };
     default:
-      return labels.manual;
+      return { label: labels.manual, Icon: Send };
   }
 }
 
@@ -118,10 +123,18 @@ export function ReportHistoryModal({
     useState<PaginatedResponse<ReportSubmissionItem>>(EMPTY_SUBMISSIONS);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const tabButtonRefs = useRef<Map<HistoryTabKey, HTMLButtonElement>>(new Map());
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -129,26 +142,32 @@ export function ReportHistoryModal({
     setSummaryPage(1);
     setSubmissionPage(1);
     setConfirmDeleteId(null);
+    setLoadError(null);
   }, [isOpen, initialTab]);
 
-  const loadActiveTabPage = useCallback(async (tab: HistoryTabKey, page: number) => {
-    setIsLoading(true);
-    setConfirmDeleteId(null);
-    try {
-      if (tab === 'summaries') {
-        const res = await api.reports.listSummaries(page, PAGE_SIZE);
-        setSummaries(res);
-      } else {
-        const res = await api.reports.listSubmissions(page, PAGE_SIZE);
-        setSubmissions(res);
+  const loadActiveTabPage = useCallback(
+    async (tab: HistoryTabKey, page: number) => {
+      setIsLoading(true);
+      setLoadError(null);
+      setConfirmDeleteId(null);
+      try {
+        if (tab === 'summaries') {
+          const res = await api.reports.listSummaries(page, PAGE_SIZE);
+          setSummaries(res);
+        } else {
+          const res = await api.reports.listSubmissions(page, PAGE_SIZE);
+          setSubmissions(res);
+        }
+      } catch (err) {
+        setLoadError((err as Error).message || dict.historyModal.loadError);
+        if (tab === 'summaries') setSummaries(EMPTY_SUMMARIES);
+        else setSubmissions(EMPTY_SUBMISSIONS);
+      } finally {
+        setIsLoading(false);
       }
-    } catch {
-      if (tab === 'summaries') setSummaries(EMPTY_SUMMARIES);
-      else setSubmissions(EMPTY_SUBMISSIONS);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    },
+    [dict.historyModal.loadError],
+  );
 
   const currentPage = activeTab === 'summaries' ? summaryPage : submissionPage;
 
@@ -164,7 +183,8 @@ export function ReportHistoryModal({
       title: dict.standupDock.copiedToast,
       variant: 'success',
     });
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
   };
 
   const handleConfirmDeleteSummary = async (id: string) => {
@@ -178,8 +198,8 @@ export function ReportHistoryModal({
       } else {
         await loadActiveTabPage('summaries', summaryPage);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      showToast({ title: (err as Error).message || dict.historyModal.loadError, variant: 'error' });
     } finally {
       setConfirmDeleteId(null);
     }
@@ -196,8 +216,8 @@ export function ReportHistoryModal({
       } else {
         await loadActiveTabPage('submissions', submissionPage);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      showToast({ title: (err as Error).message || dict.historyModal.loadError, variant: 'error' });
     } finally {
       setConfirmDeleteId(null);
     }
@@ -319,6 +339,24 @@ export function ReportHistoryModal({
       >
         {isLoading ? (
           <HistoryListSkeleton count={4} />
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-200"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="leading-relaxed break-words">{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadActiveTabPage(activeTab, currentPage)}
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-lg text-xs font-medium text-slate-100 bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] transition-colors cursor-pointer shrink-0 self-start sm:self-center"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{dict.historyModal.retryBtn}</span>
+            </button>
+          </div>
         ) : activeTab === 'summaries' ? (
           summaries.items.length === 0 ? (
             <p className="text-center text-xs text-slate-400 py-12">{dict.historyModal.empty}</p>
@@ -418,12 +456,13 @@ export function ReportHistoryModal({
           <ul role="list" className="space-y-3">
             {submissions.items.map((item, index) => {
               const isConfirming = confirmDeleteId === item.id;
-              const sourceLabel = getSourceLabel(item.source, {
+              const sourceMeta = getSourceBadgeMeta(item.source, {
                 manual: dict.historyModal.sourceManual,
                 mcp: dict.historyModal.sourceMcp,
                 autoCron: dict.historyModal.sourceAutoCron,
                 autoManual: dict.historyModal.sourceAutoManual,
               });
+              const SourceIcon = sourceMeta.Icon;
 
               return (
                 <li
@@ -442,8 +481,9 @@ export function ReportHistoryModal({
                         skipped: dict.historyModal.statusSkipped,
                         failed: dict.historyModal.statusFailed,
                       })}
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-sky-500/15 text-sky-300 border border-sky-400/25 shrink-0">
-                        {sourceLabel}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-sky-500/15 text-sky-300 border border-sky-400/25 shrink-0">
+                        <SourceIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{sourceMeta.label}</span>
                       </span>
                       <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-white/[0.06] text-slate-200 border border-white/[0.12] shrink-0">
                         {item.platform}
@@ -543,7 +583,7 @@ export function ReportHistoryModal({
       </div>
 
       {/* Pagination Footer */}
-      <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-t border-slate-700/80 bg-[#1B273B]/75 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-slate-700/80 bg-[#1B273B]/75 shrink-0">
         <span className="text-xs font-mono text-slate-400 tabular-nums">
           {t('historyModal.pageInfo', {
             page: activeMeta.page,

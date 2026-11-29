@@ -27,15 +27,21 @@ import { Footer } from '../components/layout/Footer';
 import { IntroScreen } from '../components/layout/IntroScreen';
 import { ActivitySummaryStrip } from '../components/dashboard/ActivitySummaryStrip';
 import { ActivityScanner, getPrKey } from '../components/dashboard/ActivityScanner';
+import { OnboardingHero } from '../components/dashboard/OnboardingHero';
+import {
+  clearAllActivityCache,
+  DEFAULT_FETCH_PREFERENCES,
+  readCachedActivities,
+  writeCachedActivities,
+} from '../lib/activity-cache';
 import { BUILTIN_GITHUB_TOOL_KEY, CockpitAiConsole } from '../components/ai/CockpitAiConsole';
 import { StandupOutputDock } from '../components/standup/StandupOutputDock';
 import { AuthModal } from '../components/auth/AuthModal';
 import type { SettingsSectionAnchor, SettingsTabKey } from '../components/settings/SettingsModal';
 import { WorkspaceSkeleton } from '../components/ui/Skeleton';
-import { ShowcaseCard } from '../components/ui/ShowcaseCard';
 import { useToast } from '../components/ui/Toast';
 import { useAmbientMotionPreference } from '../lib/motion-preference';
-import { CheckCircle2, GitBranch, Pause, RefreshCw, Sparkles } from 'lucide-react';
+import { Pause, Sparkles } from 'lucide-react';
 
 // Lazy-load secondary modal overlays to keep initial page JS lean
 const GitHubConnectModal = dynamic(
@@ -87,99 +93,6 @@ const ReportPlatformConnectModal = dynamic(
   { ssr: false },
 );
 import type { SelectableCommit } from '../components/ai/CommitSelectionModal';
-
-const ACTIVITY_CACHE_TTL_MS = 10 * 60 * 1000;
-
-const DEFAULT_FETCH_PREFERENCES: FetchPreferences = {
-  defaultGroupBy: 'owner',
-  defaultTimeRange: 'today',
-  includePersonal: true,
-  includedOrgs: [],
-  prStates: ['draft', 'open', 'merged', 'closed'],
-  fetchRole: 'author',
-  includeDirectCommits: true,
-  includePrWithoutCommitsInRange: true,
-  compactCommits: false,
-};
-
-interface CachedActivityPayload {
-  timestamp: number;
-  activities: PrActivity[];
-}
-
-const memoryActivityCache = new Map<string, CachedActivityPayload>();
-
-function getCacheKey(
-  userId: string,
-  accountKey: string,
-  sinceOption: 'today' | '24h' | '7d',
-): string {
-  return `git_pulse_activity_cache:${userId}:${accountKey}:${sinceOption}`;
-}
-
-function readCachedActivities(
-  userId: string,
-  accountKey: string,
-  sinceOption: 'today' | '24h' | '7d',
-): PrActivity[] | null {
-  const key = getCacheKey(userId, accountKey, sinceOption);
-  const mem = memoryActivityCache.get(key);
-  if (mem) {
-    if (Date.now() - mem.timestamp <= ACTIVITY_CACHE_TTL_MS) {
-      return mem.activities;
-    }
-    memoryActivityCache.delete(key);
-  }
-
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedActivityPayload;
-    if (!parsed || !Array.isArray(parsed.activities)) return null;
-    if (Date.now() - parsed.timestamp > ACTIVITY_CACHE_TTL_MS) return null;
-    memoryActivityCache.set(key, parsed);
-    return parsed.activities;
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedActivities(
-  userId: string,
-  accountKey: string,
-  sinceOption: 'today' | '24h' | '7d',
-  activities: PrActivity[],
-): void {
-  const key = getCacheKey(userId, accountKey, sinceOption);
-  const payload: CachedActivityPayload = {
-    timestamp: Date.now(),
-    activities,
-  };
-  memoryActivityCache.set(key, payload);
-
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(payload));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function clearAllActivityCache(): void {
-  memoryActivityCache.clear();
-  if (typeof window === 'undefined') return;
-  try {
-    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-      const key = window.sessionStorage.key(i);
-      if (key && key.startsWith('git_pulse_activity_cache:')) {
-        window.sessionStorage.removeItem(key);
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export default function HomePage() {
   const { locale, setLocale, dict, t } = useTranslation();
@@ -336,28 +249,6 @@ export default function HomePage() {
     },
     [includePersonalCommits, includeOrgCommits],
   );
-
-  // Initialize commit selection on first activity load if set is empty
-  const hasInitializedCommitsRef = useRef(false);
-  useEffect(() => {
-    if (activities.length > 0 && !hasInitializedCommitsRef.current) {
-      hasInitializedCommitsRef.current = true;
-      const initialSelected = new Set<string>();
-      for (const act of activities) {
-        const isPersonal = act.ownerType === 'personal';
-        const shouldSelect = isPersonal ? includePersonalCommits : includeOrgCommits;
-        if (shouldSelect) {
-          const prKey = getPrKey(act);
-          act.commits.forEach((msg, idx) => {
-            if (msg.trim()) {
-              initialSelected.add(`${prKey}::${idx}`);
-            }
-          });
-        }
-      }
-      setSelectedCommitIds(initialSelected);
-    }
-  }, [activities, includePersonalCommits, includeOrgCommits]);
 
   const handleTogglePersonalCommits = useCallback(
     (checked: boolean) => {
@@ -1068,12 +959,27 @@ export default function HomePage() {
       setAiError(null);
       persistAiSelection(userId, nextToolKey, nextModel);
       void checkModelAvailability(nextToolKey, nextModel);
+      const providerLabel =
+        savedConn.provider === 'GROQ'
+          ? dict.aiConsole.groqProviderLabel
+          : dict.aiConsole.geminiProviderLabel;
       showToast({
-        title: t(isUpdate ? 'toasts.aiUpdated' : 'toasts.aiConnected', { label: savedConn.label }),
+        title: t(isUpdate ? 'toasts.aiUpdated' : 'toasts.aiConnected', {
+          provider: providerLabel,
+          label: savedConn.label,
+        }),
         variant: 'success',
       });
     },
-    [checkModelAvailability, persistAiSelection, showToast, t, userId],
+    [
+      checkModelAvailability,
+      dict.aiConsole.geminiProviderLabel,
+      dict.aiConsole.groqProviderLabel,
+      persistAiSelection,
+      showToast,
+      t,
+      userId,
+    ],
   );
 
   const handleRefreshAiConnection = useCallback(
@@ -1317,58 +1223,7 @@ export default function HomePage() {
         <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
           <main className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
             {!gitStatus.connected ? (
-              /* Clean Focused Onboarding When GitHub Is Not Linked Yet (No empty panels or dead buttons) */
-              <div className="flex-1 flex flex-col items-center justify-center py-10 sm:py-16">
-                <ShowcaseCard tiltStrength={0.75} className="w-full max-w-xl p-6 sm:p-8 gp-fade-in">
-                  <div className="flex flex-col items-center text-center space-y-5">
-                    <div
-                      className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sky-400 shadow-[0_0_24px_rgba(56,189,248,0.2)]"
-                      aria-hidden="true"
-                    >
-                      <GitBranch className="w-6 h-6" />
-                    </div>
-
-                    <div className="space-y-2 max-w-md">
-                      <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100">
-                        {dict.onboarding.title}
-                      </h1>
-                      <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                        {dict.onboarding.description}
-                      </p>
-                    </div>
-
-                    <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-left">
-                      <div className="p-3 rounded-xl bg-[#253349]/65 border border-slate-600/75 space-y-1.5">
-                        <RefreshCw className="w-4 h-4 text-sky-400" aria-hidden="true" />
-                        <p className="text-xs text-slate-200 leading-snug">
-                          {dict.onboarding.featureSync}
-                        </p>
-                      </div>
-                      <div className="p-3 rounded-xl bg-[#253349]/65 border border-slate-600/75 space-y-1.5">
-                        <Sparkles className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-                        <p className="text-xs text-slate-200 leading-snug">
-                          {dict.onboarding.featureAi}
-                        </p>
-                      </div>
-                      <div className="p-3 rounded-xl bg-[#253349]/65 border border-slate-600/75 space-y-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-                        <p className="text-xs text-slate-200 leading-snug">
-                          {dict.onboarding.featureExport}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => openGitConnectModal('connect')}
-                      className="gp-cta-shimmer inline-flex items-center justify-center gap-2 min-h-[42px] px-6 py-2.5 rounded-xl text-sm font-semibold text-slate-950 bg-sky-500 hover:bg-sky-400 active:scale-[0.98] transition-all cursor-pointer shadow-[0_8px_24px_-6px_rgba(14,165,233,0.45)]"
-                    >
-                      <GitBranch className="w-4 h-4" aria-hidden="true" />
-                      <span>{dict.onboarding.connectNow}</span>
-                    </button>
-                  </div>
-                </ShowcaseCard>
-              </div>
+              <OnboardingHero onConnectClick={() => openGitConnectModal('connect')} />
             ) : (
               /* Active Workspace (Rendered Only When At Least One GitHub Account Is Connected) */
               <div className="space-y-6 gp-fade-in">

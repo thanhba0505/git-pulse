@@ -14,7 +14,17 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select, SelectOption } from '../ui/Select';
 import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import { useToast } from '../ui/Toast';
-import { AlertTriangle, CalendarClock, Check, Loader2, Play, RefreshCw, Save } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CalendarClock,
+  Check,
+  Clock,
+  Loader2,
+  Play,
+  RefreshCw,
+  Save,
+} from 'lucide-react';
 
 interface AutoStandupSectionProps {
   isOpen: boolean;
@@ -60,7 +70,7 @@ export function AutoStandupSection({
   parabolConnections,
   onError,
 }: AutoStandupSectionProps) {
-  const { dict } = useTranslation();
+  const { dict, locale } = useTranslation();
   const { showToast } = useToast();
 
   const fallbackParabolConn = useMemo(
@@ -78,6 +88,7 @@ export function AutoStandupSection({
   const [stateLoaded, setStateLoaded] = useState(false);
 
   const [isLoadingState, setIsLoadingState] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningNow, setIsRunningNow] = useState(false);
@@ -94,16 +105,17 @@ export function AutoStandupSection({
 
   const loadWorkspaceState = useCallback(async () => {
     setIsLoadingState(true);
+    setLoadError(null);
     try {
       const state = await api.autoStandup.getState();
       setConfig(state.config);
       setStateLoaded(true);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to load Auto Daily Standup state.');
+      setLoadError(err instanceof Error ? err.message : dict.settingsModal.autoStandupLoadError);
     } finally {
       setIsLoadingState(false);
     }
-  }, [onError]);
+  }, [dict.settingsModal.autoStandupLoadError]);
 
   const loadMeetings = useCallback(
     async (connectionId: string, refresh = false) => {
@@ -280,7 +292,7 @@ export function AutoStandupSection({
         showToast({ title: dict.settingsModal.autoStandupSavedToast, variant: 'success' });
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to save Auto Daily Standup settings.');
+      onError(err instanceof Error ? err.message : dict.settingsModal.autoStandupSaveError);
     } finally {
       setIsSaving(false);
     }
@@ -298,8 +310,9 @@ export function AutoStandupSection({
       } else if (run.status === 'FAILED') {
         showToast({ title: dict.settingsModal.autoStandupRunFailedToast, variant: 'error' });
       }
+      await loadWorkspaceState();
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to trigger Auto Daily Standup.');
+      onError(err instanceof Error ? err.message : dict.settingsModal.autoStandupRunError);
     } finally {
       setIsRunningNow(false);
     }
@@ -360,25 +373,78 @@ export function AutoStandupSection({
           )}
         </div>
 
-        {/* Readiness pills */}
-        <div className="flex flex-wrap gap-1.5">
+        {loadError && (
+          <div
+            role="alert"
+            className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-rose-200"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadWorkspaceState()}
+              disabled={isLoadingState}
+              className="inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium text-slate-100 bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] transition-colors cursor-pointer shrink-0 self-start sm:self-center"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${isLoadingState ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{dict.historyModal.retryBtn}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Readiness Matrix + Last Run Telemetry */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {readinessItems.map((item) => (
-            <span
+            <div
               key={item.label}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium border ${
+              className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border ${
                 item.ok
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
                   : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
               }`}
             >
               {item.ok ? (
-                <Check className="w-3 h-3" aria-hidden="true" />
+                <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               ) : (
-                <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               )}
-              <span>{item.label}</span>
-            </span>
+              <span className="truncate">{item.label}</span>
+            </div>
           ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#152033]/75 border border-slate-700/75 text-xs">
+          <div className="flex items-center gap-1.5 text-slate-400 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+            <span>{dict.settingsModal.autoStandupLastRunLabel}:</span>
+            <span className="font-mono text-slate-200 tabular-nums truncate">
+              {config.lastRunAt
+                ? new Date(config.lastRunAt).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')
+                : dict.settingsModal.autoStandupNeverRan}
+            </span>
+          </div>
+          {config.lastStatus && (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border shrink-0 ${
+                config.lastStatus === 'SUCCESS'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : config.lastStatus === 'SKIPPED_NO_ACTIVITY'
+                    ? 'bg-slate-600/25 text-slate-300 border-slate-500/35'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+              }`}
+            >
+              {config.lastStatus === 'SUCCESS'
+                ? dict.settingsModal.autoStandupStatusSuccess
+                : config.lastStatus === 'SKIPPED_NO_ACTIVITY'
+                  ? dict.settingsModal.autoStandupStatusSkipped
+                  : dict.settingsModal.autoStandupStatusFailed}
+            </span>
+          )}
         </div>
 
         {/* Master switch */}
