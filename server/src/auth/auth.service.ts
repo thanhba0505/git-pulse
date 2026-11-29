@@ -38,6 +38,53 @@ export class AuthService {
     this.gatewayUrl = process.env.GATEWAY_URL || 'http://localhost:5101/api/v1';
   }
 
+  async resolveSessionToken(token?: string): Promise<{
+    authenticated: boolean;
+    user: AuthenticatedUser | null;
+  }> {
+    if (!token) {
+      return { authenticated: false, user: null };
+    }
+
+    try {
+      const decoded = this.jwtService.verify<{ sub: string; username: string }>(token);
+      const user = await this.prisma.user.findUnique({
+        where: { id: decoded.sub },
+      });
+
+      if (!user || !user.isActive) {
+        return { authenticated: false, user: null };
+      }
+
+      return {
+        authenticated: true,
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          avatarUrl: user.avatarUrl,
+          role: user.role,
+        },
+      };
+    } catch {
+      return { authenticated: false, user: null };
+    }
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit = {},
+    timeoutMs = 10000,
+  ): Promise<globalThis.Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * Xác thực thông tin đăng nhập qua Central Gateway IAM Master (BFF Proxy chuẩn Wonderlab)
    */
@@ -62,7 +109,7 @@ export class AuthService {
           },
         );
       } else {
-        const res = await fetch(`${this.gatewayUrl}/auth/login`, {
+        const res = await this.fetchWithTimeout(`${this.gatewayUrl}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -184,7 +231,7 @@ export class AuthService {
           },
         );
       } else {
-        const res = await fetch(`${this.gatewayUrl}/auth/register`, {
+        const res = await this.fetchWithTimeout(`${this.gatewayUrl}/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -202,7 +249,13 @@ export class AuthService {
       // Gateway offline fallback
     }
 
+    const isDev = process.env.NODE_ENV !== 'production';
     if (!gwUser) {
+      if (!isDev) {
+        throw new BadRequestException(
+          'Không thể đăng ký tài khoản qua Central Gateway. Vui lòng thử lại sau.',
+        );
+      }
       gwUser = {
         id: `user_${Date.now()}`,
         username: dto.username,
@@ -235,7 +288,7 @@ export class AuthService {
   ): Promise<{ message: string; user: AuthenticatedUser; token: string }> {
     let gatewayRes: globalThis.Response;
     try {
-      gatewayRes = await fetch(`${this.gatewayUrl}/auth/oauth/token`, {
+      gatewayRes = await this.fetchWithTimeout(`${this.gatewayUrl}/auth/oauth/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -328,7 +381,7 @@ export class AuthService {
           gwUser = body.user;
         }
       } else {
-        const res = await fetch(`${this.gatewayUrl}/auth/google`, {
+        const res = await this.fetchWithTimeout(`${this.gatewayUrl}/auth/google`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -351,7 +404,11 @@ export class AuthService {
       this.logger.warn(`Gateway unreachable: ${(err as Error).message}`);
     }
 
+    const isDev = process.env.NODE_ENV !== 'production';
     if (!gwUser) {
+      if (!isDev) {
+        throw new UnauthorizedException('Không thể xác thực tài khoản Google qua Central Gateway.');
+      }
       gwUser = {
         id: `gw_${Buffer.from(email).toString('hex').slice(0, 16)}`,
         username: name || email.split('@')[0],
@@ -382,8 +439,12 @@ export class AuthService {
       avatarUrl?: string | null;
     }>
   > {
+    if (process.env.NODE_ENV === 'production') {
+      return [];
+    }
+
     try {
-      const res = await fetch(`${this.gatewayUrl}/auth/dev/users`);
+      const res = await this.fetchWithTimeout(`${this.gatewayUrl}/auth/dev/users`, {}, 5000);
       if (res.ok) {
         const gwUsers = (await res.json()) as Array<{
           id: string;

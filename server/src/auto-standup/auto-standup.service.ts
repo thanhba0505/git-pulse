@@ -451,6 +451,7 @@ export class AutoStandupService {
         connectionId: resolvedAi.connectionId,
         model: resolvedAi.model,
         tone: 'STANDUP_BULLETS',
+        language: userSettings.language,
         customPrompt: userSettings.customPrompt ?? undefined,
       },
       undefined,

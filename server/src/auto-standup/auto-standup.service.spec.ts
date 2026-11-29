@@ -213,6 +213,15 @@ describe('AutoStandupService', () => {
       alreadyProcessed: 0,
       failed: 0,
     });
+    expect(mockAi.summarize).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({
+        language: 'vi',
+        tone: 'STANDUP_BULLETS',
+      }),
+      undefined,
+      { saveToHistory: true },
+    );
     expect(mockParabol.submitStandup).toHaveBeenCalledWith(
       userId,
       expect.objectContaining({

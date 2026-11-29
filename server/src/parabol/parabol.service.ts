@@ -282,6 +282,7 @@ export class ParabolService {
       },
     });
 
+    this.standupsCache.delete(saved.id);
     await this.logAudit(
       userId,
       'PARABOL_PAT_SAVE',
@@ -316,7 +317,7 @@ export class ParabolService {
       data: { isActive: true },
     });
 
-    this.standupsCache.clear();
+    this.standupsCache.delete(existing.id);
     await this.logAudit(
       userId,
       'PARABOL_SWITCH_ACTIVE',
