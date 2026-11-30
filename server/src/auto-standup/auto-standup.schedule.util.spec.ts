@@ -1,5 +1,6 @@
 import {
-  buildOptimalCronSchedule,
+  buildExactCronSchedule,
+  buildStandupCronJobKey,
   getLocalTimeParts,
   isScheduleDue,
   isValidIanaTimezone,
@@ -61,11 +62,13 @@ describe('auto-standup.schedule.util', () => {
     });
   });
 
-  it('builds exact cron-job.org schedule for single-timezone custom HH:mm times', () => {
+  it('builds exact cron-job.org schedule for a single job in its own timezone', () => {
     expect(
-      buildOptimalCronSchedule([
-        { timezone: 'Asia/Ho_Chi_Minh', runTime: '20:07', weekdays: [1, 2, 3, 4, 5, 7] },
-      ]),
+      buildExactCronSchedule({
+        timezone: 'Asia/Ho_Chi_Minh',
+        runTime: '20:07',
+        weekdays: [1, 2, 3, 4, 5, 7],
+      }),
     ).toEqual({
       timezone: 'Asia/Ho_Chi_Minh',
       hours: [20],
@@ -76,19 +79,9 @@ describe('auto-standup.schedule.util', () => {
     });
   });
 
-  it('falls back to 15-minute UTC polling across multiple timezones', () => {
-    expect(
-      buildOptimalCronSchedule([
-        { timezone: 'Asia/Ho_Chi_Minh', runTime: '20:00', weekdays: [1, 2, 3, 4, 5] },
-        { timezone: 'UTC', runTime: '17:30', weekdays: [1, 2, 3, 4, 5] },
-      ]),
-    ).toEqual({
-      timezone: 'UTC',
-      hours: [-1],
-      minutes: [0, 15, 30, 45],
-      mdays: [-1],
-      months: [-1],
-      wdays: [-1],
-    });
+  it('builds deterministic Gateway jobKey from config ID', () => {
+    expect(buildStandupCronJobKey('550e8400-e29b-41d4-a716-446655440000')).toBe(
+      'standup-550e8400-e29b-41d4-a716-446655440000',
+    );
   });
 });

@@ -15,7 +15,13 @@ import {
   Min,
 } from 'class-validator';
 
-export class UpdateAutoStandupConfigDto {
+export class UpsertAutoStandupJobDto {
+  @ApiPropertyOptional({ example: 'Team Frontend Standup', maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
   @ApiProperty({ example: true })
   @IsBoolean()
   enabled!: boolean;

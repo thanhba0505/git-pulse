@@ -380,7 +380,7 @@ export function SettingsModal({
       maxWidthClass="max-w-2xl"
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4 border-b border-slate-700/80">
+      <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4 border-b border-slate-700/80 shrink-0">
         <div className="flex items-center gap-3.5 min-w-0">
           <div
             className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0"
@@ -452,7 +452,7 @@ export function SettingsModal({
       </div>
 
       {/* Body */}
-      <div className="p-6 pb-8 space-y-6 max-h-[65dvh] overflow-y-auto gp-scroll-area">
+      <div className="flex-1 min-h-0 px-4 sm:px-5 py-5 pb-7 space-y-6 overflow-y-auto gp-scroll-area">
         {error && (
           <div
             role="alert"
@@ -1281,7 +1281,7 @@ export function SettingsModal({
 
       {/* Footer Bar */}
       {(activeTab === 'fetch' || activeTab === 'display') && (
-        <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-700/80 bg-[#0F172A]/65">
+        <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-700/80 bg-[#0F172A]/65 shrink-0">
           <button
             type="button"
             onClick={onClose}
