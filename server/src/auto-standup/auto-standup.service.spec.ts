@@ -9,9 +9,13 @@ import { AutoStandupService } from './auto-standup.service';
 
 describe('AutoStandupService', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
+  const configId = '22222222-2222-4222-8222-222222222222';
   const baseConfigRecord = {
-    id: 'cfg-1',
+    id: configId,
     userId,
+    name: 'Daily Team Standup',
+    cronJobId: 'gw-cron-1',
+    cronJobKey: `standup-${configId}`,
     enabled: true,
     timezone: 'Asia/Ho_Chi_Minh',
     runTime: '20:00',
@@ -32,9 +36,10 @@ describe('AutoStandupService', () => {
     autoStandupConfig: {
       findUnique: jest.Mock;
       findMany: jest.Mock;
-      upsert: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
       count: jest.Mock;
-      updateMany: jest.Mock;
     };
     autoStandupRun: {
       findUnique: jest.Mock;
@@ -60,9 +65,10 @@ describe('AutoStandupService', () => {
       autoStandupConfig: {
         findUnique: jest.fn().mockResolvedValue(baseConfigRecord),
         findMany: jest.fn().mockResolvedValue([baseConfigRecord]),
-        upsert: jest.fn().mockResolvedValue(baseConfigRecord),
+        create: jest.fn().mockResolvedValue(baseConfigRecord),
+        update: jest.fn().mockResolvedValue(baseConfigRecord),
+        delete: jest.fn().mockResolvedValue(baseConfigRecord),
         count: jest.fn().mockResolvedValue(1),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       autoStandupRun: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -71,6 +77,7 @@ describe('AutoStandupService', () => {
         create: jest.fn().mockResolvedValue({ id: 'run-1', status: 'RUNNING' }),
         update: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({
           id: 'run-1',
+          configId,
           userId,
           runDate: '2026-11-27',
           ...data,
@@ -146,8 +153,9 @@ describe('AutoStandupService', () => {
 
     mockS2S = {
       call: jest.fn().mockResolvedValue({
+        id: 'gw-cron-1',
         enabled: false,
-        targetUrl: 'http://localhost:6101/api/v1/internal/cron/daily-standup-tick',
+        targetUrl: `http://localhost:6101/api/v1/internal/cron/daily-standup/${configId}`,
       }),
     };
 
@@ -161,11 +169,12 @@ describe('AutoStandupService', () => {
     );
   });
 
-  it('auto-syncs Central Gateway cron job when saving enabled config', async () => {
-    const result = await service.updateConfig(userId, {
+  it('creates a dedicated Central Gateway cron job when creating an enabled standup job', async () => {
+    const result = await service.createJob(userId, {
+      name: 'Morning Standup',
       enabled: true,
       timezone: 'Asia/Ho_Chi_Minh',
-      runTime: '20:00',
+      runTime: '09:30',
       weekdays: [1, 2, 3, 4, 5],
       parabolMeetingId: 'meeting-123',
       shareImmediately: true,
@@ -179,9 +188,24 @@ describe('AutoStandupService', () => {
     expect(mockS2S.call).toHaveBeenCalledWith(
       'central-gateway',
       '/cron/jobs',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining(`/internal/cron/daily-standup/${configId}`),
+      }),
     );
     expect(result.cronSync?.synced).toBe(true);
+    expect(result.jobs).toHaveLength(1);
+  });
+
+  it('deletes the Gateway cron job before removing the local standup job', async () => {
+    await service.deleteJob(userId, configId);
+
+    expect(mockS2S.call).toHaveBeenCalledWith('central-gateway', '/cron/jobs/gw-cron-1', {
+      method: 'DELETE',
+    });
+    expect(mockPrisma.autoStandupConfig.delete).toHaveBeenCalledWith({
+      where: { id: configId },
+    });
   });
 
   it('persists explicit parabolPromptId selection and submits to that prompt on execution', async () => {
@@ -214,7 +238,7 @@ describe('AutoStandupService', () => {
       ],
     });
 
-    await service.updateConfig(userId, {
+    await service.updateJob(userId, configId, {
       enabled: true,
       timezone: 'Asia/Ho_Chi_Minh',
       runTime: '20:00',
@@ -224,10 +248,10 @@ describe('AutoStandupService', () => {
       shareImmediately: false,
     });
 
-    expect(mockPrisma.autoStandupConfig.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.autoStandupConfig.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ parabolPromptId: 'prompt-2' }),
-        create: expect.objectContaining({ parabolPromptId: 'prompt-2' }),
+        where: { id: configId },
+        data: expect.objectContaining({ parabolPromptId: 'prompt-2' }),
       }),
     );
 
@@ -236,7 +260,7 @@ describe('AutoStandupService', () => {
       parabolPromptId: 'prompt-2',
     });
 
-    await service.runNowForUser(userId);
+    await service.runNowForJob(userId, configId);
     expect(mockParabol.submitStandup).toHaveBeenCalledWith(
       userId,
       expect.objectContaining({
@@ -254,7 +278,7 @@ describe('AutoStandupService', () => {
     );
 
     await expect(
-      service.updateConfig(userId, {
+      service.createJob(userId, {
         enabled: true,
         timezone: 'Asia/Ho_Chi_Minh',
         runTime: '20:00',
@@ -264,18 +288,14 @@ describe('AutoStandupService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('runs end-to-end scheduled tick and avoids duplicate runs on same local date', async () => {
+  it('runs a specific job by ID end-to-end and avoids duplicate runs on same local date', async () => {
     const fridayAt2000Utc7 = new Date('2026-11-27T13:00:00.000Z');
-    const firstTick = await service.runScheduledTick(fridayAt2000Utc7);
+    const firstRun = await service.runJobById(configId, fridayAt2000Utc7);
 
-    expect(firstTick).toMatchObject({
-      checked: 1,
-      due: 1,
-      executed: 1,
-      succeeded: 1,
-      skippedNoActivity: 0,
-      alreadyProcessed: 0,
-      failed: 0,
+    expect(firstRun).toMatchObject({
+      configId,
+      executed: true,
+      status: 'SUCCESS',
     });
     expect(mockAi.summarize).toHaveBeenCalledWith(
       userId,
@@ -297,19 +317,23 @@ describe('AutoStandupService', () => {
       { skipSubmissionLog: true },
     );
 
-    // Second tick same day -> idempotency skips user
+    // Second trigger same day -> idempotency skips job
     mockPrisma.autoStandupRun.findUnique.mockResolvedValueOnce({
       id: 'run-1',
       status: 'SUCCESS',
     });
-    const secondTick = await service.runScheduledTick(fridayAt2000Utc7);
-    expect(secondTick.alreadyProcessed).toBe(1);
-    expect(secondTick.executed).toBe(0);
+    const secondRun = await service.runJobById(configId, fridayAt2000Utc7);
+    expect(secondRun).toMatchObject({
+      configId,
+      executed: false,
+      reason: 'already_processed',
+      status: 'SUCCESS',
+    });
   });
 
   it('marks SKIPPED_NO_ACTIVITY without invoking AI or Parabol when user has 0 commits today', async () => {
     mockGitHub.fetchActivity.mockResolvedValueOnce([]);
-    const run = await service.runNowForUser(userId);
+    const run = await service.runNowForJob(userId, configId);
 
     expect(run.status).toBe('SKIPPED_NO_ACTIVITY');
     expect(mockAi.summarize).not.toHaveBeenCalled();
@@ -320,7 +344,7 @@ describe('AutoStandupService', () => {
     mockParabol.listActiveStandups.mockRejectedValueOnce(
       new NotFoundException('Parabol meeting not found or has ended.'),
     );
-    const run = await service.runNowForUser(userId);
+    const run = await service.runNowForJob(userId, configId);
 
     expect(run.status).toBe('FAILED');
     expect(run.errorCode).toBe('PARABOL_MEETING_NOT_FOUND');

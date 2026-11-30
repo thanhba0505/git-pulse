@@ -445,13 +445,22 @@ export const api = {
   },
   autoStandup: {
     getState: () => fetchJson<AutoStandupWorkspaceState>('/auto-standup'),
-    updateConfig: (dto: UpdateAutoStandupConfigInput) =>
-      fetchJson<AutoStandupWorkspaceState>('/auto-standup/config', {
+    createJob: (dto: UpdateAutoStandupConfigInput) =>
+      fetchJson<AutoStandupWorkspaceState>('/auto-standup/jobs', {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      }),
+    updateJob: (id: string, dto: UpdateAutoStandupConfigInput) =>
+      fetchJson<AutoStandupWorkspaceState>(`/auto-standup/jobs/${encodeURIComponent(id)}`, {
         method: 'PUT',
         body: JSON.stringify(dto),
       }),
-    runNow: () =>
-      fetchJson<{ run: AutoStandupRun }>('/auto-standup/run-now', {
+    deleteJob: (id: string) =>
+      fetchJson<AutoStandupWorkspaceState>(`/auto-standup/jobs/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    runNow: (id: string) =>
+      fetchJson<{ run: AutoStandupRun }>(`/auto-standup/jobs/${encodeURIComponent(id)}/run-now`, {
         method: 'POST',
       }),
   },

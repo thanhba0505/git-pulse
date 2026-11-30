@@ -1,9 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Req,
@@ -14,7 +17,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AutoStandupService } from './auto-standup.service';
-import { UpdateAutoStandupConfigDto } from './dto/auto-standup.dto';
+import { UpsertAutoStandupJobDto } from './dto/auto-standup.dto';
 
 @ApiTags('Auto Daily Standup')
 @ApiBearerAuth()
@@ -24,28 +27,57 @@ export class AutoStandupController {
   constructor(private readonly autoStandupService: AutoStandupService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get Auto Daily Standup settings, readiness status, and recent runs' })
+  @ApiOperation({ summary: 'Get user Auto Daily Standup jobs and readiness status' })
   async getWorkspaceState(@Req() req: Request & { user: AuthenticatedUser }) {
     return this.autoStandupService.getWorkspaceState(req.user.id);
   }
 
-  @Put('config')
+  @Post('jobs')
   @ApiOperation({
-    summary: 'Save Auto Daily Standup settings and auto-sync Central Gateway cron job',
+    summary: 'Create a new Auto Daily Standup job and register it on Central Gateway Cron Broker',
   })
-  async updateConfig(
+  async createJob(
     @Req() req: Request & { user: AuthenticatedUser },
-    @Body() dto: UpdateAutoStandupConfigDto,
+    @Body() dto: UpsertAutoStandupJobDto,
   ) {
-    return this.autoStandupService.updateConfig(req.user.id, dto);
+    return this.autoStandupService.createJob(req.user.id, dto);
   }
 
-  @Post('run-now')
+  @Put('jobs/:id')
+  @ApiOperation({
+    summary:
+      'Update an Auto Daily Standup job and sync its schedule to Central Gateway Cron Broker',
+  })
+  async updateJob(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpsertAutoStandupJobDto,
+  ) {
+    return this.autoStandupService.updateJob(req.user.id, id, dto);
+  }
+
+  @Delete('jobs/:id')
+  @ApiOperation({
+    summary: 'Delete an Auto Daily Standup job and remove it from Central Gateway Cron Broker',
+  })
+  async deleteJob(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.autoStandupService.deleteJob(req.user.id, id);
+  }
+
+  @Post('jobs/:id/run-now')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60000 } })
-  @ApiOperation({ summary: 'Manually trigger today Auto Daily Standup execution for current user' })
-  async runNow(@Req() req: Request & { user: AuthenticatedUser }) {
-    const run = await this.autoStandupService.runNowForUser(req.user.id);
+  @ApiOperation({
+    summary: 'Manually trigger today execution for a specific Auto Daily Standup job',
+  })
+  async runNow(
+    @Req() req: Request & { user: AuthenticatedUser },
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    const run = await this.autoStandupService.runNowForJob(req.user.id, id);
     return { run };
   }
 
@@ -53,9 +85,9 @@ export class AutoStandupController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({
-    summary: 'Manually re-sync daily standup cron job with Central Gateway Cron Broker',
+    summary: 'Re-sync all user Auto Daily Standup jobs with Central Gateway Cron Broker',
   })
-  async syncCron() {
-    return this.autoStandupService.syncCronJobWithGateway();
+  async syncCron(@Req() req: Request & { user: AuthenticatedUser }) {
+    return this.autoStandupService.syncUserCronJobsWithGateway(req.user.id);
   }
 }

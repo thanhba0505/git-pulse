@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { AutoStandupConfig, AutoStandupRun } from '@prisma/client';
 import { parseStandupBullets } from '../ai/ai-provider.helpers';
 import { AiService } from '../ai/ai.service';
@@ -12,22 +18,16 @@ import { S2SService } from '../s2s/s2s.service';
 import { SettingsService } from '../settings/settings.service';
 import {
   AutoStandupStageError,
-  buildOptimalCronSchedule,
+  buildExactCronSchedule,
+  buildStandupCronJobKey,
   classifyStandupError,
-  DEFAULT_AUTO_STANDUP_TIME,
-  DEFAULT_AUTO_STANDUP_TIMEZONE,
-  DEFAULT_AUTO_STANDUP_WEEKDAYS,
   getLocalTimeParts,
   isScheduleDue,
   isValidIanaTimezone,
 } from './auto-standup.schedule.util';
-import { UpdateAutoStandupConfigDto } from './dto/auto-standup.dto';
+import { UpsertAutoStandupJobDto } from './dto/auto-standup.dto';
 
-export const AUTO_STANDUP_CRON_JOB_KEY = 'daily-standup-tick';
-export const AUTO_STANDUP_CRON_ENDPOINT = '/internal/cron/daily-standup-tick';
-
-const MAX_USERS_PER_TICK = 5;
-const TICK_TIME_BUDGET_MS = 22_000;
+const LEGACY_SHARED_CRON_JOB_KEY = 'daily-standup-tick';
 const STALE_RUNNING_LOCK_MS = 3 * 60 * 1000;
 const PARABOL_MEETING_MISSING_MSG =
   'Meeting Parabol đã chọn không còn tồn tại hoặc đã kết thúc. Vui lòng chọn meeting khác trong Cài đặt.';
@@ -38,12 +38,15 @@ export interface AutoStandupReadiness {
   githubReady: boolean;
   aiReady: boolean;
   parabolReady: boolean;
-  parabolMeetingSelected: boolean;
 }
 
 export type ReportPlatformType = 'PARABOL';
 
 export interface AutoStandupConfigView {
+  id: string;
+  name: string;
+  cronJobId: string | null;
+  cronJobKey: string | null;
   enabled: boolean;
   timezone: string;
   runTime: string;
@@ -66,20 +69,16 @@ export interface CronSyncStatus {
 }
 
 export interface AutoStandupWorkspaceState {
-  config: AutoStandupConfigView;
+  jobs: AutoStandupConfigView[];
   readiness: AutoStandupReadiness;
   cronSync?: CronSyncStatus;
 }
 
-export interface CronTickSummary {
-  checked: number;
-  due: number;
-  executed: number;
-  succeeded: number;
-  skippedNoActivity: number;
-  alreadyProcessed: number;
-  failed: number;
-  deferred: number;
+export interface CronJobExecutionResult {
+  configId: string;
+  executed: boolean;
+  reason?: string;
+  status?: string;
   durationMs: number;
 }
 
@@ -103,24 +102,21 @@ export class AutoStandupService {
   ) {}
 
   async getWorkspaceState(userId: string): Promise<AutoStandupWorkspaceState> {
-    const [rawConfig, readiness] = await Promise.all([
-      this.prisma.autoStandupConfig.findUnique({ where: { userId } }),
+    const [rawConfigs, readiness] = await Promise.all([
+      this.prisma.autoStandupConfig.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+      }),
       this.computeReadiness(userId),
     ]);
 
     return {
-      config: this.toConfigView(rawConfig),
-      readiness: {
-        ...readiness,
-        parabolMeetingSelected: Boolean(rawConfig?.parabolMeetingId),
-      },
+      jobs: rawConfigs.map((cfg) => this.toConfigView(cfg)),
+      readiness,
     };
   }
 
-  async updateConfig(
-    userId: string,
-    dto: UpdateAutoStandupConfigDto,
-  ): Promise<AutoStandupWorkspaceState> {
+  private async validateAndResolveJobInput(userId: string, dto: UpsertAutoStandupJobDto) {
     const timezone = dto.timezone.trim();
     if (!isValidIanaTimezone(timezone)) {
       throw new BadRequestException(`Múi giờ không hợp lệ: ${timezone}`);
@@ -141,7 +137,7 @@ export class AutoStandupService {
     if (dto.enabled) {
       if (!parsedMeetingId) {
         throw new BadRequestException(
-          'Vui lòng chọn một cuộc họp Standup trên Parabol trước khi bật Auto Daily Standup.',
+          'Vui lòng chọn một cuộc họp Standup trên Parabol trước khi bật lịch chạy tự động.',
         );
       }
 
@@ -155,36 +151,43 @@ export class AutoStandupService {
       verifiedPromptId = verified.promptId;
     }
 
-    await this.prisma.autoStandupConfig.upsert({
-      where: { userId },
-      update: {
-        enabled: dto.enabled,
-        timezone,
-        runTime: dto.runTime.trim(),
-        weekdays,
-        reportPlatform: dto.reportPlatform ?? 'PARABOL',
-        parabolConnectionId: dto.parabolConnectionId ?? null,
-        parabolMeetingId: parsedMeetingId,
-        parabolMeetingName: verifiedMeetingName,
-        parabolPromptId: verifiedPromptId,
-        shareImmediately: dto.shareImmediately ?? false,
-      },
-      create: {
+    const resolvedName = dto.name?.trim() || verifiedMeetingName?.trim() || 'Daily Standup';
+
+    return {
+      name: resolvedName.slice(0, 100),
+      enabled: dto.enabled,
+      timezone,
+      runTime: dto.runTime.trim(),
+      weekdays,
+      reportPlatform: dto.reportPlatform ?? 'PARABOL',
+      parabolConnectionId: dto.parabolConnectionId ?? null,
+      parabolMeetingId: parsedMeetingId,
+      parabolMeetingName: verifiedMeetingName,
+      parabolPromptId: verifiedPromptId,
+      shareImmediately: dto.shareImmediately ?? false,
+    };
+  }
+
+  async createJob(
+    userId: string,
+    dto: UpsertAutoStandupJobDto,
+  ): Promise<AutoStandupWorkspaceState> {
+    const data = await this.validateAndResolveJobInput(userId, dto);
+
+    const created = await this.prisma.autoStandupConfig.create({
+      data: {
         userId,
-        enabled: dto.enabled,
-        timezone,
-        runTime: dto.runTime.trim(),
-        weekdays,
-        reportPlatform: dto.reportPlatform ?? 'PARABOL',
-        parabolConnectionId: dto.parabolConnectionId ?? null,
-        parabolMeetingId: parsedMeetingId,
-        parabolMeetingName: verifiedMeetingName,
-        parabolPromptId: verifiedPromptId,
-        shareImmediately: dto.shareImmediately ?? false,
+        ...data,
       },
     });
 
-    const cronSync = await this.syncCronJobWithGateway();
+    const cronJobKey = buildStandupCronJobKey(created.id);
+    const withKey = await this.prisma.autoStandupConfig.update({
+      where: { id: created.id },
+      data: { cronJobKey },
+    });
+
+    const cronSync = await this.syncSingleCronJobWithGateway(withKey);
     const state = await this.getWorkspaceState(userId);
     return {
       ...state,
@@ -192,17 +195,56 @@ export class AutoStandupService {
     };
   }
 
-  /**
-   * Registers or updates the shared tick job on Central Gateway Cron Broker.
-   */
-  async syncCronJobWithGateway(): Promise<CronSyncStatus> {
-    const activeConfigs = await this.prisma.autoStandupConfig.findMany({
-      where: { enabled: true },
-      select: { timezone: true, runTime: true, weekdays: true },
+  async updateJob(
+    userId: string,
+    jobId: string,
+    dto: UpsertAutoStandupJobDto,
+  ): Promise<AutoStandupWorkspaceState> {
+    const existing = await this.prisma.autoStandupConfig.findUnique({ where: { id: jobId } });
+    if (!existing || existing.userId !== userId) {
+      throw new NotFoundException('Không tìm thấy lịch Standup.');
+    }
+
+    const data = await this.validateAndResolveJobInput(userId, dto);
+    const cronJobKey = existing.cronJobKey ?? buildStandupCronJobKey(existing.id);
+
+    const updated = await this.prisma.autoStandupConfig.update({
+      where: { id: existing.id },
+      data: {
+        ...data,
+        cronJobKey,
+      },
     });
 
+    const cronSync = await this.syncSingleCronJobWithGateway(updated);
+    const state = await this.getWorkspaceState(userId);
+    return {
+      ...state,
+      cronSync,
+    };
+  }
+
+  async deleteJob(userId: string, jobId: string): Promise<AutoStandupWorkspaceState> {
+    const existing = await this.prisma.autoStandupConfig.findUnique({ where: { id: jobId } });
+    if (!existing || existing.userId !== userId) {
+      throw new NotFoundException('Không tìm thấy lịch Standup.');
+    }
+
+    if (existing.cronJobId) {
+      await this.deleteGatewayCronJob(existing.cronJobId);
+    }
+
+    await this.prisma.autoStandupConfig.delete({ where: { id: existing.id } });
+    return this.getWorkspaceState(userId);
+  }
+
+  /**
+   * Registers or updates a dedicated per-job cron schedule on Central Gateway Cron Broker.
+   */
+  async syncSingleCronJobWithGateway(config: AutoStandupConfig): Promise<CronSyncStatus> {
     const cronSecret = process.env.CRON_SECRET?.trim();
     const isProduction = process.env.NODE_ENV === 'production';
+    const jobKey = config.cronJobKey ?? buildStandupCronJobKey(config.id);
 
     if (!cronSecret) {
       this.logger.warn(
@@ -211,33 +253,45 @@ export class AutoStandupService {
     }
 
     try {
+      const title = `Git Pulse — ${config.name} (${config.runTime} ${config.timezone})`.slice(
+        0,
+        160,
+      );
       const payload: Record<string, unknown> = {
-        jobKey: AUTO_STANDUP_CRON_JOB_KEY,
-        title: 'Git Pulse — Auto Daily Standup Tick',
-        endpointPath: AUTO_STANDUP_CRON_ENDPOINT,
+        jobKey,
+        title,
+        endpointPath: `/internal/cron/daily-standup/${config.id}`,
         httpMethod: 'POST',
-        schedule: buildOptimalCronSchedule(activeConfigs),
+        schedule: buildExactCronSchedule(config),
         timeoutSeconds: 30,
         saveResponses: true,
         ...(cronSecret ? { headers: { 'X-Cron-Secret': cronSecret } } : {}),
       };
 
-      // When no user has enabled Auto Standup, explicitly pause the remote job.
-      // When >= 1 user is active in production, enable immediately; locally let Gateway keep local URLs disabled.
-      if (activeConfigs.length === 0) {
+      if (!config.enabled) {
         payload.enabled = false;
       } else if (isProduction) {
         payload.enabled = true;
       }
 
-      const result = await this.s2sService.call<{ enabled?: boolean; targetUrl?: string }>(
-        'central-gateway',
-        '/cron/jobs',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        },
-      );
+      const result = await this.s2sService.call<{
+        id?: string;
+        enabled?: boolean;
+        targetUrl?: string;
+      }>('central-gateway', '/cron/jobs', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      if (result?.id && result.id !== config.cronJobId) {
+        await this.prisma.autoStandupConfig.update({
+          where: { id: config.id },
+          data: {
+            cronJobId: result.id,
+            cronJobKey: jobKey,
+          },
+        });
+      }
 
       return {
         synced: true,
@@ -246,7 +300,9 @@ export class AutoStandupService {
       };
     } catch (error) {
       const safeMsg = redactTokens(error instanceof Error ? error.message : String(error));
-      this.logger.warn(`Failed to sync daily-standup cron job with Central Gateway: ${safeMsg}`);
+      this.logger.warn(
+        `Failed to sync standup cron job ${jobKey} with Central Gateway: ${safeMsg}`,
+      );
       return {
         synced: false,
         enabled: null,
@@ -255,124 +311,142 @@ export class AutoStandupService {
     }
   }
 
-  /**
-   * Manually triggers today's Auto Daily Standup execution for the authenticated user.
-   */
-  async runNowForUser(userId: string): Promise<AutoStandupRun> {
-    const config = await this.prisma.autoStandupConfig.findUnique({ where: { userId } });
-    if (!config) {
-      throw new BadRequestException(
-        'Vui lòng lưu cấu hình Auto Daily Standup (chọn meeting Parabol) trước khi chạy.',
+  private async deleteGatewayCronJob(cronJobId: string): Promise<void> {
+    try {
+      await this.s2sService.call('central-gateway', `/cron/jobs/${cronJobId}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      const safeMsg = redactTokens(error instanceof Error ? error.message : String(error));
+      this.logger.warn(`Failed to delete Gateway cron job ${cronJobId}: ${safeMsg}`);
+    }
+  }
+
+  async syncUserCronJobsWithGateway(userId: string): Promise<CronSyncStatus> {
+    await this.cleanupLegacySharedCronJob();
+    const configs = await this.prisma.autoStandupConfig.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (configs.length === 0) {
+      return { synced: true, enabled: null };
+    }
+
+    let lastStatus: CronSyncStatus = { synced: true, enabled: null };
+    for (const cfg of configs) {
+      lastStatus = await this.syncSingleCronJobWithGateway(cfg);
+      if (!lastStatus.synced) {
+        return lastStatus;
+      }
+    }
+    return lastStatus;
+  }
+
+  private async cleanupLegacySharedCronJob(): Promise<void> {
+    try {
+      const jobs = await this.s2sService.call<Array<{ id: string; jobKey: string }>>(
+        'central-gateway',
+        '/cron/jobs',
+        { method: 'GET' },
       );
+      const legacy = jobs?.find((j) => j.jobKey === LEGACY_SHARED_CRON_JOB_KEY);
+      if (legacy) {
+        await this.deleteGatewayCronJob(legacy.id);
+      }
+    } catch {
+      // Best-effort cleanup of deprecated shared job
+    }
+  }
+
+  /**
+   * Manually triggers today's execution for a specific Auto Daily Standup job.
+   */
+  async runNowForJob(userId: string, jobId: string): Promise<AutoStandupRun> {
+    const config = await this.prisma.autoStandupConfig.findUnique({ where: { id: jobId } });
+    if (!config || config.userId !== userId) {
+      throw new NotFoundException('Không tìm thấy lịch Standup.');
     }
 
     const parts = getLocalTimeParts(new Date(), config.timezone);
-    return this.executeForUser(config, parts.localDate, parts.dayStartUtc, 'MANUAL');
+    return this.executeForJob(config, parts.localDate, parts.dayStartUtc, 'MANUAL');
   }
 
   /**
-   * Executes one scheduled tick across all due users within Vercel's timeout budget.
+   * Executes a single Auto Daily Standup job triggered directly by its dedicated Gateway cron job.
    */
-  async runScheduledTick(now = new Date()): Promise<CronTickSummary> {
+  async runJobById(configId: string, now = new Date()): Promise<CronJobExecutionResult> {
     const startedAt = Date.now();
-    const configs = await this.prisma.autoStandupConfig.findMany({
-      where: { enabled: true },
-      orderBy: [{ lastRunAt: 'asc' }, { updatedAt: 'asc' }],
+    const config = await this.prisma.autoStandupConfig.findUnique({ where: { id: configId } });
+
+    if (!config) {
+      return {
+        configId,
+        executed: false,
+        reason: 'not_found',
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const check = isScheduleDue(config, now);
+    if (!check.due) {
+      return {
+        configId,
+        executed: false,
+        reason: check.reason,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const existing = await this.prisma.autoStandupRun.findUnique({
+      where: {
+        configId_runDate: {
+          configId: config.id,
+          runDate: check.localDate,
+        },
+      },
     });
 
-    const summary: CronTickSummary = {
-      checked: configs.length,
-      due: 0,
-      executed: 0,
-      succeeded: 0,
-      skippedNoActivity: 0,
-      alreadyProcessed: 0,
-      failed: 0,
-      deferred: 0,
-      durationMs: 0,
+    if (existing) {
+      return {
+        configId,
+        executed: false,
+        reason: 'already_processed',
+        status: existing.status,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const run = await this.executeForJob(config, check.localDate, check.dayStartUtc, 'CRON');
+    return {
+      configId,
+      executed: true,
+      status: run.status,
+      durationMs: Date.now() - startedAt,
     };
-
-    const dueItems: Array<{
-      config: AutoStandupConfig;
-      localDate: string;
-      dayStartUtc: Date;
-    }> = [];
-
-    for (const config of configs) {
-      const check = isScheduleDue(config, now);
-      if (check.due) {
-        dueItems.push({
-          config,
-          localDate: check.localDate,
-          dayStartUtc: check.dayStartUtc,
-        });
-      }
-    }
-
-    summary.due = dueItems.length;
-
-    for (let i = 0; i < dueItems.length; i += 1) {
-      const item = dueItems[i];
-      const elapsedMs = Date.now() - startedAt;
-
-      if (summary.executed >= MAX_USERS_PER_TICK || elapsedMs >= TICK_TIME_BUDGET_MS) {
-        summary.deferred += dueItems.length - i;
-        break;
-      }
-
-      const existing = await this.prisma.autoStandupRun.findUnique({
-        where: {
-          userId_runDate: {
-            userId: item.config.userId,
-            runDate: item.localDate,
-          },
-        },
-      });
-
-      if (existing) {
-        summary.alreadyProcessed += 1;
-        continue;
-      }
-
-      summary.executed += 1;
-      const run = await this.executeForUser(item.config, item.localDate, item.dayStartUtc, 'CRON');
-
-      if (run.status === 'SUCCESS') {
-        summary.succeeded += 1;
-      } else if (run.status === 'SKIPPED_NO_ACTIVITY') {
-        summary.skippedNoActivity += 1;
-      } else if (run.status === 'FAILED') {
-        summary.failed += 1;
-      }
-    }
-
-    summary.durationMs = Date.now() - startedAt;
-    return summary;
   }
 
-  private async executeForUser(
+  private async executeForJob(
     config: AutoStandupConfig,
     runDate: string,
     dayStartUtc: Date,
     source: 'CRON' | 'MANUAL',
   ): Promise<AutoStandupRun> {
     const startedAt = Date.now();
-    const runId = await this.acquireRunLock(config.userId, runDate, source);
+    const runId = await this.acquireRunLock(config.id, config.userId, runDate, source);
 
     if (!runId) {
-      const existing = await this.prisma.autoStandupRun.findUniqueOrThrow({
+      return this.prisma.autoStandupRun.findUniqueOrThrow({
         where: {
-          userId_runDate: {
-            userId: config.userId,
+          configId_runDate: {
+            configId: config.id,
             runDate,
           },
         },
       });
-      return existing;
     }
 
     try {
-      // 1. Validate selected Parabol target upfront (fail clearly if meeting no longer exists)
       const parabolTarget = await this.verifyParabolTargetOrThrow(
         config.userId,
         config.parabolConnectionId,
@@ -380,7 +454,6 @@ export class AutoStandupService {
         config.parabolPromptId,
       );
 
-      // 2. Fetch GitHub activity starting from local midnight
       const activities = await this.githubService.fetchActivity(
         config.userId,
         dayStartUtc.toISOString(),
@@ -390,7 +463,7 @@ export class AutoStandupService {
       const commitCount = prsPayload.reduce((acc, item) => acc + item.commits.length, 0);
 
       if (commitCount === 0) {
-        return await this.finalizeRun(runId, config.userId, source, {
+        return await this.finalizeRun(runId, config.id, config.userId, source, {
           status: 'SKIPPED_NO_ACTIVITY',
           prCount: 0,
           commitCount: 0,
@@ -404,7 +477,7 @@ export class AutoStandupService {
 
       const submission = await this.generateAndSubmitStandup(config, parabolTarget, prsPayload);
 
-      return await this.finalizeRun(runId, config.userId, source, {
+      return await this.finalizeRun(runId, config.id, config.userId, source, {
         status: 'SUCCESS',
         prCount: prsPayload.length,
         commitCount,
@@ -422,10 +495,10 @@ export class AutoStandupService {
     } catch (error) {
       const classified = classifyStandupError(error);
       this.logger.warn(
-        `AutoStandup run failed for user=${config.userId} date=${runDate} [${classified.code}]: ${classified.message}`,
+        `AutoStandup run failed for config=${config.id} user=${config.userId} date=${runDate} [${classified.code}]: ${classified.message}`,
       );
 
-      return await this.finalizeRun(runId, config.userId, source, {
+      return await this.finalizeRun(runId, config.id, config.userId, source, {
         status: 'FAILED',
         parabolMeetingId: config.parabolMeetingId,
         parabolMeetingName: config.parabolMeetingName,
@@ -569,18 +642,20 @@ export class AutoStandupService {
   }
 
   private async acquireRunLock(
+    configId: string,
     userId: string,
     runDate: string,
     source: 'CRON' | 'MANUAL',
   ): Promise<string | null> {
     const existing = await this.prisma.autoStandupRun.findUnique({
-      where: { userId_runDate: { userId, runDate } },
+      where: { configId_runDate: { configId, runDate } },
     });
 
     if (!existing) {
       try {
         const created = await this.prisma.autoStandupRun.create({
           data: {
+            configId,
             userId,
             runDate,
             status: 'RUNNING',
@@ -589,7 +664,7 @@ export class AutoStandupService {
         });
         return created.id;
       } catch {
-        // Unique constraint race with another tick
+        // Unique constraint race with another trigger
         return null;
       }
     }
@@ -623,6 +698,7 @@ export class AutoStandupService {
 
   private async finalizeRun(
     runId: string,
+    configId: string,
     userId: string,
     source: 'CRON' | 'MANUAL',
     data: {
@@ -670,8 +746,8 @@ export class AutoStandupService {
           durationMs: data.durationMs,
         },
       }),
-      this.prisma.autoStandupConfig.updateMany({
-        where: { userId },
+      this.prisma.autoStandupConfig.update({
+        where: { id: configId },
         data: {
           lastRunAt: now,
           lastStatus: data.status,
@@ -705,9 +781,7 @@ export class AutoStandupService {
     return run;
   }
 
-  private async computeReadiness(
-    userId: string,
-  ): Promise<Omit<AutoStandupReadiness, 'parabolMeetingSelected'>> {
+  private async computeReadiness(userId: string): Promise<AutoStandupReadiness> {
     const [githubCount, aiCount, parabolCount] = await Promise.all([
       this.prisma.gitAccount.count({ where: { userId, tokenStatus: 'ACTIVE' } }),
       this.prisma.aiConnection.count({ where: { userId, status: 'ACTIVE', isActive: true } }),
@@ -723,25 +797,12 @@ export class AutoStandupService {
     };
   }
 
-  private toConfigView(raw: AutoStandupConfig | null): AutoStandupConfigView {
-    if (!raw) {
-      return {
-        enabled: false,
-        timezone: DEFAULT_AUTO_STANDUP_TIMEZONE,
-        runTime: DEFAULT_AUTO_STANDUP_TIME,
-        weekdays: [...DEFAULT_AUTO_STANDUP_WEEKDAYS],
-        reportPlatform: 'PARABOL',
-        parabolConnectionId: null,
-        parabolMeetingId: null,
-        parabolMeetingName: null,
-        parabolPromptId: null,
-        shareImmediately: false,
-        lastRunAt: null,
-        lastStatus: null,
-      };
-    }
-
+  private toConfigView(raw: AutoStandupConfig): AutoStandupConfigView {
     return {
+      id: raw.id,
+      name: raw.name,
+      cronJobId: raw.cronJobId,
+      cronJobKey: raw.cronJobKey,
       enabled: raw.enabled,
       timezone: raw.timezone,
       runTime: raw.runTime,

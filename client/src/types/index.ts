@@ -264,6 +264,10 @@ export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY'
 export type ReportPlatformType = 'PARABOL';
 
 export interface AutoStandupConfig {
+  id: string;
+  name: string;
+  cronJobId: string | null;
+  cronJobKey: string | null;
   enabled: boolean;
   timezone: string;
   runTime: string;
@@ -282,7 +286,6 @@ export interface AutoStandupReadiness {
   githubReady: boolean;
   aiReady: boolean;
   parabolReady: boolean;
-  parabolMeetingSelected: boolean;
 }
 
 export interface AutoStandupRun {
@@ -346,12 +349,13 @@ export interface ReportSubmissionItem {
 }
 
 export interface AutoStandupWorkspaceState {
-  config: AutoStandupConfig;
+  jobs: AutoStandupConfig[];
   readiness: AutoStandupReadiness;
   cronSync?: CronSyncStatus;
 }
 
 export interface UpdateAutoStandupConfigInput {
+  name?: string;
   enabled: boolean;
   timezone: string;
   runTime: string;

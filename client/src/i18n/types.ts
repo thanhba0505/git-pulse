@@ -610,8 +610,7 @@ export interface SettingsModalDictionary {
   autoStandupSection: string;
   autoStandupTitle: string;
   autoStandupDesc: string;
-  autoStandupEnabledLabel: string;
-  autoStandupEnabledDesc: string;
+  autoStandupStatusLabel: string;
   autoStandupActiveBadge: string;
   autoStandupPausedBadge: string;
   autoStandupReadinessGithub: string;
@@ -658,6 +657,18 @@ export interface SettingsModalDictionary {
   autoStandupNeverRan: string;
   autoStandupStatusSuccess: string;
   autoStandupStatusSkipped: string;
+  autoStandupAddJobBtn: string;
+  autoStandupEmptyTitle: string;
+  autoStandupEmptyDesc: string;
+  autoStandupJobNameLabel: string;
+  autoStandupJobNamePlaceholder: string;
+  autoStandupEditJobBtn: string;
+  autoStandupDeleteJobBtn: string;
+  autoStandupConfirmDeleteBtn: string;
+  autoStandupDeletedToast: string;
+  autoStandupDeleteError: string;
+  autoStandupEditorCreateTitle: string;
+  autoStandupEditorEditTitle: string;
 }
 
 export interface ReportConnectModalDictionary {
