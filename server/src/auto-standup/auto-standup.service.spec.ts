@@ -184,6 +184,70 @@ describe('AutoStandupService', () => {
     expect(result.cronSync?.synced).toBe(true);
   });
 
+  it('persists explicit parabolPromptId selection and submits to that prompt on execution', async () => {
+    mockParabol.listActiveStandups.mockResolvedValue({
+      connected: true,
+      connection: { id: 'pbl-conn-1' },
+      meetings: [
+        {
+          id: 'meeting-123',
+          name: 'Daily Team Standup',
+          teamId: 'team-1',
+          teamName: 'Core',
+          createdAt: '2026-11-27T01:00:00.000Z',
+          prompts: [
+            {
+              id: 'prompt-1',
+              question: 'What did you do yesterday?',
+              description: '',
+              sortOrder: '0',
+            },
+            {
+              id: 'prompt-2',
+              question: 'What will you do today?',
+              description: '',
+              sortOrder: '1',
+            },
+          ],
+          viewerResponses: [],
+        },
+      ],
+    });
+
+    await service.updateConfig(userId, {
+      enabled: true,
+      timezone: 'Asia/Ho_Chi_Minh',
+      runTime: '20:00',
+      weekdays: [1, 2, 3, 4, 5],
+      parabolMeetingId: 'meeting-123',
+      parabolPromptId: 'prompt-2',
+      shareImmediately: false,
+    });
+
+    expect(mockPrisma.autoStandupConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ parabolPromptId: 'prompt-2' }),
+        create: expect.objectContaining({ parabolPromptId: 'prompt-2' }),
+      }),
+    );
+
+    mockPrisma.autoStandupConfig.findUnique.mockResolvedValueOnce({
+      ...baseConfigRecord,
+      parabolPromptId: 'prompt-2',
+    });
+
+    await service.runNowForUser(userId);
+    expect(mockParabol.submitStandup).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({
+        meetingId: 'meeting-123',
+        promptId: 'prompt-2',
+      }),
+      undefined,
+      { skipSubmissionLog: true },
+    );
+  });
+
   it('rejects enabling Auto Standup when selected Parabol meeting is missing', async () => {
     mockParabol.listActiveStandups.mockRejectedValueOnce(
       new NotFoundException('Parabol meeting not found or has ended.'),

@@ -524,6 +524,11 @@ export const vi: TranslationDictionary = {
       'Meeting đã lưu không còn trong danh sách đang mở. Nếu chạy bây giờ hệ thống sẽ báo lỗi cho tới khi bạn chọn lại.',
     autoStandupNoActiveMeetings:
       'Không tìm thấy cuộc họp Standup nào đang mở trên tài khoản Parabol.',
+    autoStandupPromptLabel: 'Câu hỏi Parabol (Prompt)',
+    autoStandupPromptPlaceholder: 'Chọn câu hỏi trong buổi Standup...',
+    autoStandupNoPrompts: 'Cuộc họp Parabol đã chọn chưa có câu hỏi (prompt) nào.',
+    autoStandupPromptMissingWarning:
+      'Câu hỏi đã lưu không còn trong cuộc họp này. Hệ thống sẽ dùng câu hỏi mặc định cho tới khi bạn chọn lại và lưu.',
     autoStandupDeliveryModeLabel: 'Chế độ gửi Parabol',
     autoStandupModeDraft: 'Lưu nháp (Draft)',
     autoStandupModeShare: 'Share ngay',

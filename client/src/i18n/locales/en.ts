@@ -521,6 +521,11 @@ export const en: TranslationDictionary = {
       'The saved meeting is no longer in your active standups list. Runs will fail until you select a valid meeting.',
     autoStandupNoActiveMeetings:
       'No active Standup meetings found on your connected Parabol account.',
+    autoStandupPromptLabel: 'Target prompt',
+    autoStandupPromptPlaceholder: 'Select a Standup prompt...',
+    autoStandupNoPrompts: 'The selected Parabol meeting has no prompts configured.',
+    autoStandupPromptMissingWarning:
+      'The saved prompt is no longer in this meeting. Runs will fall back to the default prompt until you re-select and save.',
     autoStandupDeliveryModeLabel: 'Parabol submission mode',
     autoStandupModeDraft: 'Save as Draft',
     autoStandupModeShare: 'Share immediately',

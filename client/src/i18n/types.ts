@@ -632,6 +632,10 @@ export interface SettingsModalDictionary {
   autoStandupRefreshMeetingsBtn: string;
   autoStandupMeetingMissingWarning: string;
   autoStandupNoActiveMeetings: string;
+  autoStandupPromptLabel: string;
+  autoStandupPromptPlaceholder: string;
+  autoStandupNoPrompts: string;
+  autoStandupPromptMissingWarning: string;
   autoStandupDeliveryModeLabel: string;
   autoStandupModeDraft: string;
   autoStandupModeShare: string;
