@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalDialogProps {
   isOpen: boolean;
@@ -86,21 +87,26 @@ export function ModalDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const [rendered, setRendered] = useState(isOpen);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
 
   if (isOpen && !rendered) {
     setRendered(true);
   }
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    return () => {
-      unregisterOpenModalDialog(dialog);
-    };
+    setPortalContainer(document.body);
   }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    return () => {
+      unregisterOpenModalDialog(dialog);
+    };
+  }, [portalContainer]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !portalContainer) return;
 
     let cancelled = false;
 
@@ -160,16 +166,20 @@ export function ModalDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, rendered]);
+  }, [isOpen, rendered, portalContainer]);
 
   const handleCancel = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) return;
     e.preventDefault();
+    e.stopPropagation();
     if (dismissible) {
       onClose();
     }
   };
 
-  const handleNativeClose = () => {
+  const handleNativeClose = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) return;
+    e.stopPropagation();
     unregisterOpenModalDialog(dialogRef.current);
     if (isOpen) {
       onClose();
@@ -189,19 +199,31 @@ export function ModalDialog({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) {
+      pressedOutsideRef.current = false;
+      return;
+    }
+    e.stopPropagation();
     if (!dismissible) return;
-    pressedOutsideRef.current = e.target === dialogRef.current && isPointerOutside(e);
+    pressedOutsideRef.current = isPointerOutside(e);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) {
+      pressedOutsideRef.current = false;
+      return;
+    }
+    e.stopPropagation();
     if (!dismissible) return;
-    if (pressedOutsideRef.current && e.target === dialogRef.current && isPointerOutside(e)) {
+    if (pressedOutsideRef.current && isPointerOutside(e)) {
       onClose();
     }
     pressedOutsideRef.current = false;
   };
 
-  return (
+  if (!portalContainer) return null;
+
+  return createPortal(
     <dialog
       ref={dialogRef}
       aria-labelledby={labelledBy}
@@ -209,13 +231,14 @@ export function ModalDialog({
       onClose={handleNativeClose}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className={`gp-top-dialog m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 text-slate-100 open:flex open:flex-col`}
+      className={`gp-top-dialog !m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 text-slate-100 open:flex open:flex-col`}
     >
       {rendered && (
         <div className="gp-modal-surface rounded-xl w-full flex flex-col max-h-[88dvh] overflow-hidden">
           {children}
         </div>
       )}
-    </dialog>
+    </dialog>,
+    portalContainer,
   );
 }
