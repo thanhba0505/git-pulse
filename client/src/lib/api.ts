@@ -3,6 +3,8 @@ import {
   AiEngine,
   AiModelOption,
   AiProviderType,
+  AutoStandupRun,
+  AutoStandupWorkspaceState,
   CreateMcpKeyResponse,
   FetchPreferences,
   GitHubWorkspacesResponse,
@@ -11,11 +13,14 @@ import {
   McpScope,
   ParabolConnectionSummary,
   ParabolStandupsResponse,
+  PaginatedResponse,
   PrActivity,
   ReportItem,
+  ReportSubmissionItem,
   SubmitParabolStandupResponse,
   TaskColor,
   TrackingTask,
+  UpdateAutoStandupConfigInput,
   User,
   UserSettingsResponse,
 } from '../types';
@@ -54,27 +59,40 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function fetchJson<T>(
+  endpoint: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
+  const { timeoutMs = 30000, ...fetchOptions } = options;
   const url = `${API_BASE}${endpoint}`;
   const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
+    ...((fetchOptions.headers as Record<string, string>) || {}),
   };
 
   if (token && !headers['Authorization'] && !headers['authorization']) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...fetchOptions,
+      credentials: 'include',
+      headers,
+      signal: fetchOptions.signal ?? controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
-    if (res.status === 401 && endpoint === '/auth/me') {
+    if (res.status === 401 && (endpoint === '/auth/me' || endpoint === '/auth/session')) {
       setStoredToken(null);
     }
     const errorBody = (await res.json().catch(() => ({}))) as {
@@ -92,6 +110,7 @@ async function fetchJson<T>(endpoint: string, options: RequestInit = {}): Promis
 export const api = {
   auth: {
     me: () => fetchJson<{ user: User }>('/auth/me'),
+    session: () => fetchJson<{ authenticated: boolean; user: User | null }>('/auth/session'),
     login: async (username: string, password?: string) => {
       const res = await fetchJson<{ message: string; user: User; token?: string }>('/auth/login', {
         method: 'POST',
@@ -346,7 +365,19 @@ export const api = {
   },
   reports: {
     list: () => fetchJson<ReportItem[]>('/reports'),
+    listSummaries: (page = 1, pageSize = 8) =>
+      fetchJson<PaginatedResponse<ReportItem>>(
+        `/reports/summaries?page=${page}&pageSize=${pageSize}`,
+      ),
+    listSubmissions: (page = 1, pageSize = 8) =>
+      fetchJson<PaginatedResponse<ReportSubmissionItem>>(
+        `/reports/submissions?page=${page}&pageSize=${pageSize}`,
+      ),
     delete: (id: string) => fetchJson<{ success: boolean }>(`/reports/${id}`, { method: 'DELETE' }),
+    deleteSubmission: (id: string) =>
+      fetchJson<{ success: boolean }>(`/reports/submissions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
   },
   parabol: {
     listConnections: () => fetchJson<ParabolConnectionSummary[]>('/parabol/connections'),
@@ -410,6 +441,18 @@ export const api = {
     revokeKey: (id: string) =>
       fetchJson<{ success: boolean }>(`/mcp/keys/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+      }),
+  },
+  autoStandup: {
+    getState: () => fetchJson<AutoStandupWorkspaceState>('/auto-standup'),
+    updateConfig: (dto: UpdateAutoStandupConfigInput) =>
+      fetchJson<AutoStandupWorkspaceState>('/auto-standup/config', {
+        method: 'PUT',
+        body: JSON.stringify(dto),
+      }),
+    runNow: () =>
+      fetchJson<{ run: AutoStandupRun }>('/auto-standup/run-now', {
+        method: 'POST',
       }),
   },
 };

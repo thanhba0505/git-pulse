@@ -585,6 +585,7 @@ export class McpToolsService {
         includeTodayHeader: input.includeTodayHeader ?? true,
       },
       ctx.meta,
+      { source: 'MCP' },
     );
   }
 

@@ -81,6 +81,20 @@ export class GitHubService {
     @Optional() private readonly settingsService?: SettingsService,
   ) {}
 
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit = {},
+    timeoutMs = 12000,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * Persists an audit log entry for token operations
    */
@@ -124,7 +138,7 @@ export class GitHubService {
     // Verify token with GitHub API
     let userRes: Response;
     try {
-      userRes = await fetch('https://api.github.com/user', {
+      userRes = await this.fetchWithTimeout('https://api.github.com/user', {
         headers: {
           Authorization: `Bearer ${cleanToken}`,
           Accept: 'application/vnd.github.v3+json',
@@ -268,7 +282,7 @@ export class GitHubService {
       );
     }
 
-    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+    const tokenRes = await this.fetchWithTimeout('https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -493,7 +507,7 @@ export class GitHubService {
     `;
 
     try {
-      const gqlRes = await fetch(GITHUB_GRAPHQL_URL, {
+      const gqlRes = await this.fetchWithTimeout(GITHUB_GRAPHQL_URL, {
         method: 'POST',
         headers,
         body: JSON.stringify({ query }),
@@ -537,8 +551,8 @@ export class GitHubService {
 
     // REST fallback
     const [userRes, orgsRes] = await Promise.all([
-      fetch('https://api.github.com/user', { headers }),
-      fetch('https://api.github.com/user/orgs?per_page=50', { headers }),
+      this.fetchWithTimeout('https://api.github.com/user', { headers }),
+      this.fetchWithTimeout('https://api.github.com/user/orgs?per_page=50', { headers }),
     ]);
 
     if (userRes.status === 401) {
@@ -708,7 +722,7 @@ export class GitHubService {
     `;
 
     try {
-      const gqlRes = await fetch(GITHUB_GRAPHQL_URL, {
+      const gqlRes = await this.fetchWithTimeout(GITHUB_GRAPHQL_URL, {
         method: 'POST',
         headers: {
           ...headers,
@@ -778,7 +792,7 @@ export class GitHubService {
     const q = encodeURIComponent(`is:pr ${roleQualifier} updated:>=${sinceDateFloor}`);
     const searchUrl = `https://api.github.com/search/issues?q=${q}&sort=updated&order=desc&per_page=50`;
 
-    const searchRes = await fetch(searchUrl, { headers });
+    const searchRes = await this.fetchWithTimeout(searchUrl, { headers });
     if (!searchRes.ok) {
       if (searchRes.status === 401) {
         await this.markAccountRevoked(userId, accountId, meta);
@@ -808,92 +822,103 @@ export class GitHubService {
     };
 
     const items = searchData.items || [];
+    const matchingPrs = items
+      .map((pr) => {
+        const repoFullName = pr.repository_url.replace('https://api.github.com/repos/', '');
+        const ownerLogin = repoFullName.split('/')[0] || '';
+        const ownerType: RepoOwnerType =
+          ownerLogin.toLowerCase() === username.toLowerCase() ? 'personal' : 'organization';
+        const resolvedState = resolvePrState({
+          state: pr.state,
+          isDraft: pr.draft,
+          mergedAt: pr.pull_request?.merged_at,
+        });
+        return { pr, repoFullName, ownerLogin, ownerType, resolvedState };
+      })
+      .filter(
+        ({ ownerType, ownerLogin, resolvedState }) =>
+          matchesWorkspacePreferences(ownerType, ownerLogin, prefs) &&
+          prefs.prStates.includes(resolvedState),
+      );
+
     const activities: PrActivity[] = [];
+    const REST_COMMIT_BATCH_SIZE = 5;
 
-    for (const pr of items) {
-      const repoFullName = pr.repository_url.replace('https://api.github.com/repos/', '');
-      const ownerLogin = repoFullName.split('/')[0] || '';
-      const ownerType: RepoOwnerType =
-        ownerLogin.toLowerCase() === username.toLowerCase() ? 'personal' : 'organization';
+    for (let i = 0; i < matchingPrs.length; i += REST_COMMIT_BATCH_SIZE) {
+      const batch = matchingPrs.slice(i, i + REST_COMMIT_BATCH_SIZE);
+      const batchActivities = await Promise.all(
+        batch.map(async ({ pr, repoFullName, ownerLogin, ownerType, resolvedState }) => {
+          const commitsUrl = `https://api.github.com/repos/${repoFullName}/pulls/${pr.number}/commits?per_page=100`;
+          const recentCommits: CommitItem[] = [];
+          const allCommits: CommitItem[] = [];
 
-      if (!matchesWorkspacePreferences(ownerType, ownerLogin, prefs)) {
-        continue;
-      }
+          try {
+            const commitsRes = await this.fetchWithTimeout(commitsUrl, { headers });
+            if (commitsRes.ok) {
+              const commitsJson = (await commitsRes.json()) as Array<{
+                sha: string;
+                commit: {
+                  message: string;
+                  committer: { date: string };
+                };
+              }>;
 
-      const resolvedState = resolvePrState({
-        state: pr.state,
-        isDraft: pr.draft,
-        mergedAt: pr.pull_request?.merged_at,
-      });
+              for (const c of commitsJson) {
+                seenPrCommitShas.add(c.sha);
+                const commitDate = new Date(c.commit.committer.date);
+                const headline = c.commit.message.split('\n')[0].trim();
+                const item: CommitItem = {
+                  sha: c.sha.slice(0, 7),
+                  message: headline,
+                  date: c.commit.committer.date,
+                };
+                allCommits.push(item);
 
-      if (!prefs.prStates.includes(resolvedState)) {
-        continue;
-      }
-
-      const commitsUrl = `https://api.github.com/repos/${repoFullName}/pulls/${pr.number}/commits?per_page=100`;
-      const recentCommits: CommitItem[] = [];
-      const allCommits: CommitItem[] = [];
-
-      try {
-        const commitsRes = await fetch(commitsUrl, { headers });
-        if (commitsRes.ok) {
-          const commitsJson = (await commitsRes.json()) as Array<{
-            sha: string;
-            commit: {
-              message: string;
-              committer: { date: string };
-            };
-          }>;
-
-          for (const c of commitsJson) {
-            seenPrCommitShas.add(c.sha);
-            const commitDate = new Date(c.commit.committer.date);
-            const headline = c.commit.message.split('\n')[0].trim();
-            const item: CommitItem = {
-              sha: c.sha.slice(0, 7),
-              message: headline,
-              date: c.commit.committer.date,
-            };
-            allCommits.push(item);
-
-            if (commitDate >= since) {
-              recentCommits.push(item);
+                if (commitDate >= since) {
+                  recentCommits.push(item);
+                }
+              }
             }
+          } catch (err: unknown) {
+            this.logger.warn(
+              `Could not fetch commits for ${repoFullName}#${pr.number}: ${(err as Error).message}`,
+            );
           }
-        }
-      } catch (err: unknown) {
-        this.logger.warn(
-          `Could not fetch commits for ${repoFullName}#${pr.number}: ${(err as Error).message}`,
-        );
+
+          const touchedInWindow =
+            new Date(pr.updated_at) >= since ||
+            new Date(pr.created_at) >= since ||
+            Boolean(pr.pull_request?.merged_at && new Date(pr.pull_request.merged_at) >= since);
+
+          if (
+            recentCommits.length === 0 &&
+            (!prefs.includePrWithoutCommitsInRange || !touchedInWindow)
+          ) {
+            return null;
+          }
+
+          const effectiveCommits = recentCommits.length > 0 ? recentCommits : allCommits.slice(-3);
+
+          const activity: PrActivity = {
+            repo: repoFullName,
+            owner: ownerLogin,
+            ownerType,
+            number: pr.number,
+            title: pr.title,
+            prUrl: pr.html_url,
+            state: resolvedState,
+            activityType: 'pr',
+            updatedAt: pr.updated_at,
+            commits: effectiveCommits.map((c) => c.message),
+            commitDetails: effectiveCommits,
+          };
+          return activity;
+        }),
+      );
+
+      for (const item of batchActivities) {
+        if (item) activities.push(item);
       }
-
-      const touchedInWindow =
-        new Date(pr.updated_at) >= since ||
-        new Date(pr.created_at) >= since ||
-        Boolean(pr.pull_request?.merged_at && new Date(pr.pull_request.merged_at) >= since);
-
-      if (
-        recentCommits.length === 0 &&
-        (!prefs.includePrWithoutCommitsInRange || !touchedInWindow)
-      ) {
-        continue;
-      }
-
-      const effectiveCommits = recentCommits.length > 0 ? recentCommits : allCommits.slice(-3);
-
-      activities.push({
-        repo: repoFullName,
-        owner: ownerLogin,
-        ownerType,
-        number: pr.number,
-        title: pr.title,
-        prUrl: pr.html_url,
-        state: resolvedState,
-        activityType: 'pr',
-        updatedAt: pr.updated_at,
-        commits: effectiveCommits.map((c) => c.message),
-        commitDetails: effectiveCommits,
-      });
     }
 
     return activities;
@@ -978,14 +1003,17 @@ export class GitHubService {
 
     try {
       const [gqlRes, eventsRes] = await Promise.all([
-        fetch(GITHUB_GRAPHQL_URL, {
+        this.fetchWithTimeout(GITHUB_GRAPHQL_URL, {
           method: 'POST',
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ query: reposQuery }),
         }).catch(() => null),
-        fetch(`https://api.github.com/users/${encodeURIComponent(username)}/events?per_page=100`, {
-          headers,
-        }).catch(() => null),
+        this.fetchWithTimeout(
+          `https://api.github.com/users/${encodeURIComponent(username)}/events?per_page=100`,
+          {
+            headers,
+          },
+        ).catch(() => null),
       ]);
 
       if (gqlRes?.ok) {
@@ -1066,7 +1094,7 @@ export class GitHubService {
           // If no PushEvent branches were discovered for a recently pushed repo, list top branches cleanly
           if (cand.branches.size <= 1) {
             try {
-              const branchesRes = await fetch(
+              const branchesRes = await this.fetchWithTimeout(
                 `https://api.github.com/repos/${cand.repo}/branches?per_page=10`,
                 { headers },
               );
@@ -1102,7 +1130,7 @@ export class GitHubService {
                 const url = `https://api.github.com/repos/${cand.repo}/commits?sha=${encodeURIComponent(
                   branch,
                 )}&since=${encodeURIComponent(since.toISOString())}&per_page=40`;
-                const res = await fetch(url, { headers });
+                const res = await this.fetchWithTimeout(url, { headers });
                 if (!res.ok) return;
 
                 const commits = (await res.json()) as Array<{
@@ -1206,9 +1234,12 @@ export class GitHubService {
     const { token, username } = await this.getDecryptedToken(userId, 'ACTIVITY_FETCH');
     const headers = buildGitHubHeaders(token);
     const repoPath = `${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
-    const prRes = await fetch(`https://api.github.com/repos/${repoPath}/pulls/${parsed.number}`, {
-      headers,
-    });
+    const prRes = await this.fetchWithTimeout(
+      `https://api.github.com/repos/${repoPath}/pulls/${parsed.number}`,
+      {
+        headers,
+      },
+    );
 
     if (prRes.status === 404) {
       throw new NotFoundException(
@@ -1262,7 +1293,7 @@ export class GitHubService {
 
     const commitDetails: CommitItem[] = [];
     try {
-      const commitsRes = await fetch(
+      const commitsRes = await this.fetchWithTimeout(
         `https://api.github.com/repos/${repoPath}/pulls/${parsed.number}/commits?per_page=100`,
         { headers },
       );
@@ -1371,7 +1402,7 @@ export class GitHubService {
       const query = `query(${varDecls.join(', ')}) { ${fields.join(' ')} }`;
 
       try {
-        const res = await fetch(GITHUB_GRAPHQL_URL, {
+        const res = await this.fetchWithTimeout(GITHUB_GRAPHQL_URL, {
           method: 'POST',
           headers: {
             ...buildGitHubHeaders(token),
@@ -1433,7 +1464,7 @@ export class GitHubService {
     const repoPath = `${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
     try {
-      const commitsRes = await fetch(
+      const commitsRes = await this.fetchWithTimeout(
         `https://api.github.com/repos/${repoPath}/pulls/${prNumber}/commits?per_page=100`,
         { headers },
       );

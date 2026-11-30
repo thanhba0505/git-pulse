@@ -35,6 +35,8 @@ export interface HeaderDictionary {
   toggleMotionPlay: string;
   history: string;
   historyTitle: string;
+  summaryHistory: string;
+  submissionHistory: string;
   connectGit: string;
   manageGitTitle: string;
   logout: string;
@@ -195,6 +197,8 @@ export interface AiConsoleDictionary {
   expiresLabel: string;
   noExpiration: string;
   selectedCommitsLabel: string;
+  selectedCommitsRatio: string;
+  selectCommitsHint: string;
   viewCommitsBtn: string;
   generateBtn: string;
   generateSelectedBtn: string;
@@ -247,8 +251,11 @@ export interface StandupDockDictionary {
   emptyHint: string;
   copiedToast: string;
   editPlaceholder: string;
+  reportHistoryBtn: string;
   reportSettingsBtn: string;
   sendToParabolBtn: string;
+  bulletCountLabel: string;
+  clearBtn: string;
 }
 
 export interface ParabolModalDictionary {
@@ -287,6 +294,10 @@ export interface ParabolModalDictionary {
   submittingBtn: string;
   manageConnectionBtn: string;
   connectedAs: string;
+  promptsCountLabel: string;
+  loadStandupsError: string;
+  verifyError: string;
+  submitError: string;
 }
 
 export interface CommandPaletteDictionary {
@@ -376,12 +387,33 @@ export interface GithubModalDictionary {
 export interface HistoryModalDictionary {
   title: string;
   subtitle: string;
+  tablistAria: string;
+  tabSummaries: string;
+  tabSubmissions: string;
   loading: string;
   empty: string;
+  submissionsEmpty: string;
   prsCount: string;
+  commitsCount: string;
   copyTooltip: string;
   deleteTooltip: string;
   confirmDeleteBtn: string;
+  sourceManual: string;
+  sourceMcp: string;
+  sourceAutoCron: string;
+  sourceAutoManual: string;
+  statusSuccess: string;
+  statusSkipped: string;
+  statusFailed: string;
+  draftBadge: string;
+  sharedBadge: string;
+  openMeetingBtn: string;
+  submissionDeletedToast: string;
+  prevPage: string;
+  nextPage: string;
+  pageInfo: string;
+  loadError: string;
+  retryBtn: string;
 }
 
 export interface CommitModalDictionary {
@@ -475,6 +507,7 @@ export interface SettingsModalDictionary {
   tabFetch: string;
   tabDisplay: string;
   tabReports: string;
+  tabAutoStandup: string;
   tabGeneral: string;
   workspaceSection: string;
   includePersonalLabel: string;
@@ -574,6 +607,53 @@ export interface SettingsModalDictionary {
   mcpConfigSnippetTitle: string;
   mcpLastUsedLabel: string;
   mcpNeverUsed: string;
+  autoStandupSection: string;
+  autoStandupTitle: string;
+  autoStandupDesc: string;
+  autoStandupEnabledLabel: string;
+  autoStandupEnabledDesc: string;
+  autoStandupActiveBadge: string;
+  autoStandupPausedBadge: string;
+  autoStandupReadinessGithub: string;
+  autoStandupReadinessAi: string;
+  autoStandupReadinessParabol: string;
+  autoStandupReadinessMeeting: string;
+  autoStandupRunTimeLabel: string;
+  autoStandupTimezoneLabel: string;
+  autoStandupWeekdaysLabel: string;
+  autoStandupWeekdayLabels: readonly [string, string, string, string, string, string, string];
+  autoStandupPlatformLabel: string;
+  autoStandupAccountLabel: string;
+  autoStandupAccountPlaceholder: string;
+  autoStandupAccountMissingWarning: string;
+  autoStandupNoAccountsWarning: string;
+  autoStandupMeetingLabel: string;
+  autoStandupMeetingPlaceholder: string;
+  autoStandupRefreshMeetingsBtn: string;
+  autoStandupMeetingMissingWarning: string;
+  autoStandupNoActiveMeetings: string;
+  autoStandupDeliveryModeLabel: string;
+  autoStandupModeDraft: string;
+  autoStandupModeShare: string;
+  autoStandupSaveBtn: string;
+  autoStandupSavingBtn: string;
+  autoStandupRunNowBtn: string;
+  autoStandupRunningBtn: string;
+  autoStandupSavedToast: string;
+  autoStandupCronSyncErrorToast: string;
+  autoStandupRunSuccessToast: string;
+  autoStandupRunSkippedToast: string;
+  autoStandupRunFailedToast: string;
+  autoStandupStatusFailed: string;
+  parabolSwitchError: string;
+  parabolDeleteError: string;
+  autoStandupLoadError: string;
+  autoStandupSaveError: string;
+  autoStandupRunError: string;
+  autoStandupLastRunLabel: string;
+  autoStandupNeverRan: string;
+  autoStandupStatusSuccess: string;
+  autoStandupStatusSkipped: string;
 }
 
 export interface ReportConnectModalDictionary {

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { User, GitStatus } from '../../types';
+import { User, GitStatus, HistoryTabKey } from '../../types';
 import { formatExpiration } from '../../lib/activity-utils';
 import { useTranslation } from '../../i18n';
 import { DropdownMenu } from '../ui/DropdownMenu';
@@ -14,6 +14,7 @@ import {
   LogOut,
   Plus,
   Search,
+  Send,
   Settings,
   User as UserIcon,
 } from 'lucide-react';
@@ -24,7 +25,7 @@ interface HeaderProps {
   onSelectGitAccount: (accountId: string) => void;
   onOpenAddGitAccount: () => void;
   onOpenCommandPalette: () => void;
-  onOpenHistory: () => void;
+  onOpenHistory: (tab?: HistoryTabKey) => void;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -303,18 +304,32 @@ export function Header({
                     style={{ '--opt-idx': 0 } as React.CSSProperties}
                     onClick={() => {
                       close();
-                      onOpenHistory();
+                      onOpenHistory('summaries');
                     }}
                     className="gp-menu-option-in w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-slate-200 hover:text-white border border-transparent hover:bg-white/[0.07] hover:border-white/[0.08] transition-[background-color,border-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60 focus-visible:bg-white/[0.09]"
                   >
                     <History className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                    <span>{dict.header.history}</span>
+                    <span>{dict.header.summaryHistory}</span>
                   </button>
 
                   <button
                     type="button"
                     role="menuitem"
                     style={{ '--opt-idx': 1 } as React.CSSProperties}
+                    onClick={() => {
+                      close();
+                      onOpenHistory('submissions');
+                    }}
+                    className="gp-menu-option-in w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-slate-200 hover:text-white border border-transparent hover:bg-white/[0.07] hover:border-white/[0.08] transition-[background-color,border-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60 focus-visible:bg-white/[0.09]"
+                  >
+                    <Send className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <span>{dict.header.submissionHistory}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    style={{ '--opt-idx': 2 } as React.CSSProperties}
                     onClick={() => {
                       close();
                       onOpenSettings();
@@ -330,7 +345,7 @@ export function Header({
                   <button
                     type="button"
                     role="menuitem"
-                    style={{ '--opt-idx': 2 } as React.CSSProperties}
+                    style={{ '--opt-idx': 3 } as React.CSSProperties}
                     onClick={() => {
                       close();
                       onLogout();

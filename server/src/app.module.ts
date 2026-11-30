@@ -14,6 +14,7 @@ import { TasksModule } from './tasks/tasks.module';
 import { ParabolModule } from './parabol/parabol.module';
 import { McpModule } from './mcp/mcp.module';
 import { HealthModule } from './health/health.module';
+import { AutoStandupModule } from './auto-standup/auto-standup.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { HealthModule } from './health/health.module';
     ParabolModule,
     McpModule,
     HealthModule,
+    AutoStandupModule,
   ],
   providers: [
     {

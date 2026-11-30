@@ -258,3 +258,108 @@ export interface SubmitParabolStandupResponse {
   shared: boolean;
   sharedAt: string | null;
 }
+
+export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
+
+export type ReportPlatformType = 'PARABOL';
+
+export interface AutoStandupConfig {
+  enabled: boolean;
+  timezone: string;
+  runTime: string;
+  weekdays: number[];
+  reportPlatform: ReportPlatformType;
+  parabolConnectionId: string | null;
+  parabolMeetingId: string | null;
+  parabolMeetingName: string | null;
+  parabolPromptId: string | null;
+  shareImmediately: boolean;
+  lastRunAt: string | null;
+  lastStatus: AutoStandupRunStatus | null;
+}
+
+export interface AutoStandupReadiness {
+  githubReady: boolean;
+  aiReady: boolean;
+  parabolReady: boolean;
+  parabolMeetingSelected: boolean;
+}
+
+export interface AutoStandupRun {
+  id: string;
+  runDate: string;
+  status: AutoStandupRunStatus;
+  source: 'CRON' | 'MANUAL';
+  prCount: number;
+  commitCount: number;
+  summaryPreview: string | null;
+  reportHistoryId: string | null;
+  parabolMeetingId: string | null;
+  parabolMeetingName: string | null;
+  parabolMeetingUrl: string | null;
+  parabolResponseId: string | null;
+  parabolShared: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CronSyncStatus {
+  synced: boolean;
+  enabled: boolean | null;
+  targetUrl?: string;
+  error?: string;
+}
+
+export type HistoryTabKey = 'summaries' | 'submissions';
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export type ReportSubmissionSource = 'MANUAL' | 'MCP' | 'AUTO_CRON' | 'AUTO_MANUAL';
+export type ReportSubmissionStatus = 'SUCCESS' | 'SKIPPED_NO_ACTIVITY' | 'FAILED';
+
+export interface ReportSubmissionItem {
+  id: string;
+  platform: string;
+  source: ReportSubmissionSource;
+  status: ReportSubmissionStatus;
+  accountLabel: string | null;
+  meetingId: string | null;
+  meetingName: string | null;
+  meetingUrl: string | null;
+  responseId: string | null;
+  shared: boolean;
+  prCount: number | null;
+  commitCount: number | null;
+  contentPreview: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface AutoStandupWorkspaceState {
+  config: AutoStandupConfig;
+  readiness: AutoStandupReadiness;
+  cronSync?: CronSyncStatus;
+}
+
+export interface UpdateAutoStandupConfigInput {
+  enabled: boolean;
+  timezone: string;
+  runTime: string;
+  weekdays: number[];
+  reportPlatform?: ReportPlatformType;
+  parabolConnectionId?: string | null;
+  parabolMeetingId?: string | null;
+  parabolMeetingName?: string | null;
+  parabolPromptId?: string | null;
+  shareImmediately?: boolean;
+}

@@ -14,6 +14,7 @@ import { Response, Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { SsoCallbackDto } from './dto/sso-callback.dto';
 import { JwtAuthGuard, AuthenticatedUser } from './guards/jwt-auth.guard';
@@ -43,8 +44,8 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Yêu cầu khôi phục mật khẩu' })
-  async forgotPassword(@Body('email') email: string) {
-    return this.authService.forgotPassword(email);
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto.email);
   }
 
   @Post('sso/callback')
@@ -71,6 +72,20 @@ export class AuthController {
   })
   async getDevUsers() {
     return this.authService.getDevUsers();
+  }
+
+  @Get('session')
+  @ApiOperation({
+    summary: 'Kiểm tra trạng thái phiên đăng nhập hiện tại (không trả 401 khi chưa đăng nhập)',
+  })
+  async getSession(@Req() req: Request) {
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader?.replace(/^Bearer\s+/i, '').trim();
+    const token =
+      req.cookies?.['git_pulse_session'] ||
+      req.cookies?.['access_token'] ||
+      (bearerToken && bearerToken.length > 0 ? bearerToken : undefined);
+    return this.authService.resolveSessionToken(token);
   }
 
   @Get('me')

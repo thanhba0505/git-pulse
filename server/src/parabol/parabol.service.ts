@@ -282,6 +282,7 @@ export class ParabolService {
       },
     });
 
+    this.standupsCache.delete(saved.id);
     await this.logAudit(
       userId,
       'PARABOL_PAT_SAVE',
@@ -316,7 +317,7 @@ export class ParabolService {
       data: { isActive: true },
     });
 
-    this.standupsCache.clear();
+    this.standupsCache.delete(existing.id);
     await this.logAudit(
       userId,
       'PARABOL_SWITCH_ACTIVE',
@@ -442,6 +443,7 @@ export class ParabolService {
     userId: string,
     dto: SubmitParabolStandupDto,
     meta?: RequestMetadata,
+    submissionMeta?: { source?: 'MANUAL' | 'MCP'; skipSubmissionLog?: boolean },
   ): Promise<SubmitParabolStandupResult> {
     const conn = await this.resolveActiveConnection(userId, dto.connectionId);
     const token = this.decryptConnectionToken(conn);
@@ -454,6 +456,12 @@ export class ParabolService {
     const content = buildParabolTipTapContent(dto.bullets, {
       includeTodayHeader: dto.includeTodayHeader,
     });
+    const contentPreview = dto.bullets
+      .map((b) => b.trim())
+      .filter(Boolean)
+      .join('\n');
+    const source = submissionMeta?.source ?? 'MANUAL';
+    const accountLabel = conn.parabolName || conn.label;
 
     try {
       const upserted = await this.parabolClient.upsertTeamPromptResponse(token, {
@@ -480,6 +488,25 @@ export class ParabolService {
         data: { status: 'ACTIVE', lastUsedAt: new Date() },
       });
 
+      const meetingUrl = buildParabolMeetingUrl(upserted.meetingId);
+      if (!submissionMeta?.skipSubmissionLog) {
+        await this.prisma.reportSubmission?.create({
+          data: {
+            userId,
+            platform: 'PARABOL',
+            source,
+            status: 'SUCCESS',
+            accountLabel,
+            meetingId: upserted.meetingId,
+            meetingName: upserted.meetingName,
+            meetingUrl,
+            responseId: upserted.responseId,
+            shared,
+            contentPreview,
+          },
+        });
+      }
+
       await this.logAudit(
         userId,
         'PARABOL_STANDUP_SUBMIT',
@@ -493,12 +520,31 @@ export class ParabolService {
         responseId: upserted.responseId,
         meetingId: upserted.meetingId,
         meetingName: upserted.meetingName,
-        meetingUrl: buildParabolMeetingUrl(upserted.meetingId),
+        meetingUrl,
         promptId: upserted.promptId,
         shared,
         sharedAt,
       };
     } catch (error) {
+      if (!submissionMeta?.skipSubmissionLog) {
+        const errMsg = redactTokens(error instanceof Error ? error.message : 'Parabol API error');
+        const errCode = error instanceof ParabolClientError ? error.code : 'PARABOL_SUBMIT_ERROR';
+        await this.prisma.reportSubmission?.create({
+          data: {
+            userId,
+            platform: 'PARABOL',
+            source,
+            status: 'FAILED',
+            accountLabel,
+            meetingId: parsedMeetingId,
+            meetingUrl: buildParabolMeetingUrl(parsedMeetingId),
+            shared: Boolean(dto.shareImmediately),
+            contentPreview,
+            errorCode: errCode,
+            errorMessage: errMsg,
+          },
+        });
+      }
       return this.handleClientError(conn, error, 'PARABOL_STANDUP_SUBMIT', meta);
     }
   }

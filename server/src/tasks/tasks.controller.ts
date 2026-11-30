@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -75,6 +76,10 @@ export class TasksController {
     @Query('repo') repo: string,
     @Query('prNumber', ParseIntPipe) prNumber: number,
   ) {
-    return this.tasksService.removeItem(req.user.id, id, repo, prNumber);
+    const cleanRepo = repo?.trim();
+    if (!cleanRepo) {
+      throw new BadRequestException('Tham số repo không được để trống.');
+    }
+    return this.tasksService.removeItem(req.user.id, id, cleanRepo, prNumber);
   }
 }

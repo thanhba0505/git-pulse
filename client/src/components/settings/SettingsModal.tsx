@@ -15,10 +15,13 @@ import { getPrStateStyle, formatExpiration } from '../../lib/activity-utils';
 import { useAmbientMotionPreference } from '../../lib/motion-preference';
 import { ModalDialog } from '../ui/ModalDialog';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
+import { AutoStandupSection } from './AutoStandupSection';
 import { McpKeysSection } from './McpKeysSection';
 import {
   AlertCircle,
   Building2,
+  CalendarClock,
   Check,
   FileText,
   GitBranch,
@@ -38,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type SettingsTabKey = 'fetch' | 'display' | 'reports' | 'general';
+export type SettingsTabKey = 'fetch' | 'display' | 'reports' | 'auto-standup' | 'general';
 export type SettingsSectionAnchor = 'ai-prompt' | 'report-delivery';
 
 interface SettingsModalProps {
@@ -66,57 +69,6 @@ interface SettingsModalProps {
   onToggleParabolEnabled: (enabled: boolean) => void;
   onSwitchParabolConnection: (connectionId: string) => Promise<void>;
   onDeleteParabolConnection: (connectionId: string) => Promise<void>;
-}
-
-interface ToggleRowProps {
-  id: string;
-  label: string;
-  description?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}
-
-function ToggleSwitchRow({
-  id,
-  label,
-  description,
-  checked,
-  disabled = false,
-  onChange,
-}: ToggleRowProps) {
-  return (
-    <div className="flex items-start justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
-        <label htmlFor={id} className="block text-xs font-medium text-slate-200 cursor-pointer">
-          {label}
-        </label>
-        {description && (
-          <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{description}</p>
-        )}
-      </div>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#1E293B] ${
-          checked
-            ? 'bg-sky-500 border-sky-400'
-            : 'bg-slate-700 border-slate-500 hover:border-slate-400'
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-5' : 'translate-x-1'
-          }`}
-        />
-      </button>
-    </div>
-  );
 }
 
 interface AccountRowProps {
@@ -215,16 +167,25 @@ export function SettingsModal({
   const tabButtonRefs = useRef<Map<SettingsTabKey, HTMLButtonElement>>(new Map());
   const aiPromptSectionRef = useRef<HTMLElement>(null);
   const reportDeliverySectionRef = useRef<HTMLElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setActiveTab(initialTab);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setActiveTab(initialTab);
+      setConfirmingId(null);
+      setConfirmingAiId(null);
+      setConfirmingParabolId(null);
+      setError(null);
+    }
+
     setDraftPrefs(preferences);
     setDraftPrompt(customPrompt.trim() ? customPrompt : DEFAULT_AI_PROMPT);
-    setConfirmingId(null);
-    setConfirmingAiId(null);
-    setConfirmingParabolId(null);
-    setError(null);
   }, [isOpen, initialTab, preferences, customPrompt]);
 
   useEffect(() => {
@@ -241,6 +202,7 @@ export function SettingsModal({
     { key: 'fetch', label: dict.settingsModal.tabFetch, Icon: SlidersHorizontal },
     { key: 'display', label: dict.settingsModal.tabDisplay, Icon: LayoutGrid },
     { key: 'reports', label: dict.settingsModal.tabReports, Icon: FileText },
+    { key: 'auto-standup', label: dict.settingsModal.tabAutoStandup, Icon: CalendarClock },
     { key: 'general', label: dict.settingsModal.tabGeneral, Icon: User },
   ];
 
@@ -375,7 +337,7 @@ export function SettingsModal({
     try {
       await onSwitchParabolConnection(connectionId);
     } catch (err) {
-      setError((err as Error).message || 'Failed to switch Parabol account.');
+      setError((err as Error).message || dict.settingsModal.parabolSwitchError);
     } finally {
       setBusyParabolId(null);
     }
@@ -388,7 +350,7 @@ export function SettingsModal({
       await onDeleteParabolConnection(connectionId);
       setConfirmingParabolId(null);
     } catch (err) {
-      setError((err as Error).message || 'Failed to remove Parabol connection.');
+      setError((err as Error).message || dict.settingsModal.parabolDeleteError);
     } finally {
       setBusyParabolId(null);
     }
@@ -453,7 +415,7 @@ export function SettingsModal({
       <div
         role="tablist"
         aria-label={dict.settingsModal.tablistAria}
-        className="flex items-center gap-1 px-6 border-b border-slate-700/80 overflow-x-auto custom-scrollbar"
+        className="flex items-center gap-1 px-6 border-b border-slate-700/80 overflow-x-auto gp-tablist-scroll shrink-0"
       >
         {tabItems.map((tab, idx) => {
           const isSelected = activeTab === tab.key;
@@ -490,14 +452,24 @@ export function SettingsModal({
       </div>
 
       {/* Body */}
-      <div className="p-6 space-y-6 max-h-[65dvh] overflow-y-auto gp-scroll-area">
+      <div className="p-6 pb-8 space-y-6 max-h-[65dvh] overflow-y-auto gp-scroll-area">
         {error && (
           <div
             role="alert"
-            className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-start gap-2.5"
+            className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-start justify-between gap-2.5"
           >
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span className="break-words">{error}</span>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label={dict.common.close}
+              className="inline-flex items-center justify-center w-6 h-6 rounded-md text-rose-300 hover:text-rose-100 hover:bg-rose-500/20 transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -1028,7 +1000,26 @@ export function SettingsModal({
           </section>
         </div>
 
-        {/* TAB 4: ACCOUNTS & AI PROVIDERS */}
+        {/* TAB 4: AUTO DAILY STANDUP */}
+        <div
+          role="tabpanel"
+          aria-labelledby="settings-tab-auto-standup"
+          hidden={activeTab !== 'auto-standup'}
+          className={activeTab === 'auto-standup' ? 'space-y-6' : 'hidden'}
+        >
+          <AutoStandupSection
+            isOpen={isOpen}
+            isActiveTab={activeTab === 'auto-standup'}
+            hasActiveGithub={accounts.some(
+              (acc) => !acc.tokenStatus || acc.tokenStatus === 'ACTIVE',
+            )}
+            hasActiveAi={aiConnections.some((conn) => conn.status === 'ACTIVE')}
+            parabolConnections={parabolConnections}
+            onError={setError}
+          />
+        </div>
+
+        {/* TAB 5: ACCOUNTS & AI PROVIDERS */}
         <div
           role="tabpanel"
           aria-labelledby="settings-tab-general"
