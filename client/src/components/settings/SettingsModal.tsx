@@ -14,6 +14,7 @@ import { DEFAULT_AI_PROMPT } from '../../lib/ai-prompt.constants';
 import { getPrStateStyle, formatExpiration } from '../../lib/activity-utils';
 import { useAmbientMotionPreference } from '../../lib/motion-preference';
 import { ModalDialog } from '../ui/ModalDialog';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import { AutoStandupSection } from './AutoStandupSection';
@@ -152,9 +153,11 @@ export function SettingsModal({
     customPrompt.trim() ? customPrompt : DEFAULT_AI_PROMPT,
   );
 
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [confirmingAiId, setConfirmingAiId] = useState<string | null>(null);
-  const [confirmingParabolId, setConfirmingParabolId] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{
+    kind: 'parabol' | 'github' | 'ai';
+    id: string;
+    label: string;
+  } | null>(null);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyAiId, setBusyAiId] = useState<string | null>(null);
@@ -178,9 +181,7 @@ export function SettingsModal({
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
       setActiveTab(initialTab);
-      setConfirmingId(null);
-      setConfirmingAiId(null);
-      setConfirmingParabolId(null);
+      setConfirmTarget(null);
       setError(null);
     }
 
@@ -298,9 +299,10 @@ export function SettingsModal({
     setError(null);
     try {
       await onDisconnectAccount(accountId);
-      setConfirmingId(null);
+      setConfirmTarget(null);
     } catch (err) {
       setError((err as Error).message || dict.githubModal.patSaveError);
+      setConfirmTarget(null);
     } finally {
       setBusyId(null);
     }
@@ -311,9 +313,10 @@ export function SettingsModal({
     setError(null);
     try {
       await onDeleteAiConnection(connectionId);
-      setConfirmingAiId(null);
+      setConfirmTarget(null);
     } catch (err) {
       setError((err as Error).message || dict.aiModal.saveError);
+      setConfirmTarget(null);
     } finally {
       setBusyAiId(null);
     }
@@ -348,11 +351,23 @@ export function SettingsModal({
     setError(null);
     try {
       await onDeleteParabolConnection(connectionId);
-      setConfirmingParabolId(null);
+      setConfirmTarget(null);
     } catch (err) {
       setError((err as Error).message || dict.settingsModal.parabolDeleteError);
+      setConfirmTarget(null);
     } finally {
       setBusyParabolId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmTarget) return;
+    if (confirmTarget.kind === 'parabol') {
+      await handleDeleteParabol(confirmTarget.id);
+    } else if (confirmTarget.kind === 'github') {
+      await handleDisconnect(confirmTarget.id);
+    } else {
+      await handleDeleteAi(confirmTarget.id);
     }
   };
 
@@ -900,7 +915,6 @@ export function SettingsModal({
                   <div className="space-y-2">
                     {parabolConnections.map((conn) => {
                       const isBusy = busyParabolId === conn.id;
-                      const isConfirming = confirmingParabolId === conn.id;
                       const exp = getExpirationTone(conn.expiresAt);
                       const subtitleParts = [
                         exp.label,
@@ -936,59 +950,41 @@ export function SettingsModal({
                           subtitle={subtitleParts.join(' • ')}
                           subtitleToneClass={exp.toneClass}
                           actions={
-                            !isConfirming ? (
-                              <>
-                                {!conn.isActive && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleSwitchParabol(conn.id)}
-                                    disabled={isBusy}
-                                    className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                  >
-                                    {isBusy ? (
-                                      <Loader2
-                                        className="w-3.5 h-3.5 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <span>{dict.settingsModal.setDefaultBtn}</span>
-                                    )}
-                                  </button>
-                                )}
+                            <>
+                              {!conn.isActive && (
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmingParabolId(conn.id)}
+                                  onClick={() => void handleSwitchParabol(conn.id)}
                                   disabled={isBusy}
-                                  title={dict.settingsModal.deleteParabolBtn}
-                                  aria-label={`${dict.settingsModal.deleteParabolBtn}: ${conn.label}`}
-                                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                                  className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteParabol(conn.id)}
-                                  disabled={isBusy}
-                                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                >
-                                  {isBusy && (
-                                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                  {isBusy ? (
+                                    <Loader2
+                                      className="w-3.5 h-3.5 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <span>{dict.settingsModal.setDefaultBtn}</span>
                                   )}
-                                  <span>{dict.settingsModal.confirmDisconnectBtn}</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmingParabolId(null)}
-                                  disabled={isBusy}
-                                  className="inline-flex items-center min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer whitespace-nowrap"
-                                >
-                                  {dict.common.cancel}
-                                </button>
-                              </>
-                            )
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmTarget({
+                                    kind: 'parabol',
+                                    id: conn.id,
+                                    label: conn.parabolName || conn.label,
+                                  })
+                                }
+                                disabled={isBusy}
+                                title={dict.settingsModal.deleteParabolBtn}
+                                aria-label={`${dict.settingsModal.deleteParabolBtn}: ${conn.label}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </>
                           }
                         />
                       );
@@ -1010,11 +1006,11 @@ export function SettingsModal({
           <AutoStandupSection
             isOpen={isOpen}
             isActiveTab={activeTab === 'auto-standup'}
-            hasActiveGithub={accounts.some(
-              (acc) => !acc.tokenStatus || acc.tokenStatus === 'ACTIVE',
-            )}
-            hasActiveAi={aiConnections.some((conn) => conn.status === 'ACTIVE')}
+            accounts={accounts}
+            aiConnections={aiConnections}
+            workspaces={workspaces}
             parabolConnections={parabolConnections}
+            onRefreshAiModels={onRefreshAiModels}
             onError={setError}
           />
         </div>
@@ -1050,7 +1046,6 @@ export function SettingsModal({
               <div className="space-y-2">
                 {accounts.map((acc) => {
                   const isBusy = busyId === acc.id;
-                  const isConfirming = confirmingId === acc.id;
                   const exp = getExpirationTone(acc.expiresAt);
                   const subtitle =
                     acc.tokenStatus && acc.tokenStatus !== 'ACTIVE'
@@ -1086,59 +1081,38 @@ export function SettingsModal({
                       subtitle={subtitle}
                       subtitleToneClass={exp.toneClass}
                       actions={
-                        !isConfirming ? (
-                          <>
-                            {!acc.isActive && (
-                              <button
-                                type="button"
-                                onClick={() => void handleSwitch(acc.id)}
-                                disabled={isBusy}
-                                className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                              >
-                                {isBusy ? (
-                                  <Loader2
-                                    className="w-3.5 h-3.5 animate-spin"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <span>{dict.settingsModal.switchToBtn}</span>
-                                )}
-                              </button>
-                            )}
+                        <>
+                          {!acc.isActive && (
                             <button
                               type="button"
-                              onClick={() => setConfirmingId(acc.id)}
+                              onClick={() => void handleSwitch(acc.id)}
                               disabled={isBusy}
-                              title={dict.settingsModal.disconnectAccountBtn}
-                              aria-label={`${dict.settingsModal.disconnectAccountBtn}: @${acc.gitUsername}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void handleDisconnect(acc.id)}
-                              disabled={isBusy}
-                              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {isBusy && (
-                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <span>{dict.settingsModal.switchToBtn}</span>
                               )}
-                              <span>{dict.settingsModal.confirmDisconnectBtn}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingId(null)}
-                              disabled={isBusy}
-                              className="inline-flex items-center min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              {dict.common.cancel}
-                            </button>
-                          </>
-                        )
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmTarget({
+                                kind: 'github',
+                                id: acc.id,
+                                label: `@${acc.gitUsername}`,
+                              })
+                            }
+                            disabled={isBusy}
+                            title={dict.settingsModal.disconnectAccountBtn}
+                            aria-label={`${dict.settingsModal.disconnectAccountBtn}: @${acc.gitUsername}`}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </>
                       }
                     />
                   );
@@ -1171,7 +1145,6 @@ export function SettingsModal({
               <div className="space-y-2">
                 {aiConnections.map((conn) => {
                   const isBusy = busyAiId === conn.id;
-                  const isConfirming = confirmingAiId === conn.id;
                   const exp = getExpirationTone(conn.expiresAt);
                   const providerTitle = `${
                     conn.provider === 'GROQ'
@@ -1208,65 +1181,47 @@ export function SettingsModal({
                       subtitle={`${exp.label} • ${conn.maskedKey}`}
                       subtitleToneClass={exp.toneClass}
                       actions={
-                        !isConfirming ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void handleRefreshAi(conn.id)}
-                              disabled={isBusy}
-                              title={dict.aiConsole.refreshModelsBtn}
-                              aria-label={`${dict.aiConsole.refreshModelsBtn}: ${conn.label}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-sky-300 hover:bg-sky-500/15 border border-white/[0.12] hover:border-sky-400/30 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <RefreshCw
-                                className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`}
-                                aria-hidden="true"
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onOpenUpdateAi(conn)}
-                              disabled={isBusy}
-                              title={dict.settingsModal.updateAiKeyBtn}
-                              aria-label={`${dict.settingsModal.updateAiKeyBtn}: ${conn.label}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingAiId(conn.id)}
-                              disabled={isBusy}
-                              title={dict.settingsModal.deleteAiBtn}
-                              aria-label={`${dict.settingsModal.deleteAiBtn}: ${conn.label}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteAi(conn.id)}
-                              disabled={isBusy}
-                              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {isBusy && (
-                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                              )}
-                              <span>{dict.settingsModal.confirmDeleteAiBtn}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingAiId(null)}
-                              disabled={isBusy}
-                              className="inline-flex items-center min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium text-slate-100 bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              {dict.common.cancel}
-                            </button>
-                          </>
-                        )
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleRefreshAi(conn.id)}
+                            disabled={isBusy}
+                            title={dict.aiConsole.refreshModelsBtn}
+                            aria-label={`${dict.aiConsole.refreshModelsBtn}: ${conn.label}`}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-sky-300 hover:bg-sky-500/15 border border-white/[0.12] hover:border-sky-400/30 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenUpdateAi(conn)}
+                            disabled={isBusy}
+                            title={dict.settingsModal.updateAiKeyBtn}
+                            aria-label={`${dict.settingsModal.updateAiKeyBtn}: ${conn.label}`}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.15] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmTarget({
+                                kind: 'ai',
+                                id: conn.id,
+                                label: providerTitle,
+                              })
+                            }
+                            disabled={isBusy}
+                            title={dict.settingsModal.deleteAiBtn}
+                            aria-label={`${dict.settingsModal.deleteAiBtn}: ${conn.label}`}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </>
                       }
                     />
                   );
@@ -1302,6 +1257,38 @@ export function SettingsModal({
           </button>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={confirmTarget !== null}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title={
+          confirmTarget?.kind === 'parabol'
+            ? dict.settingsModal.confirmDeleteParabolTitle
+            : confirmTarget?.kind === 'github'
+              ? dict.settingsModal.confirmDisconnectGitTitle
+              : dict.settingsModal.confirmDeleteAiTitle
+        }
+        description={
+          confirmTarget?.kind === 'parabol'
+            ? dict.settingsModal.confirmDeleteParabolDesc
+            : confirmTarget?.kind === 'github'
+              ? dict.settingsModal.confirmDisconnectGitDesc
+              : dict.settingsModal.confirmDeleteAiDesc
+        }
+        itemLabel={confirmTarget?.label ?? null}
+        confirmLabel={
+          confirmTarget?.kind === 'ai'
+            ? dict.settingsModal.confirmDeleteAiBtn
+            : dict.settingsModal.confirmDisconnectBtn
+        }
+        isLoading={
+          confirmTarget !== null &&
+          ((confirmTarget.kind === 'parabol' && busyParabolId === confirmTarget.id) ||
+            (confirmTarget.kind === 'github' && busyId === confirmTarget.id) ||
+            (confirmTarget.kind === 'ai' && busyAiId === confirmTarget.id))
+        }
+      />
     </ModalDialog>
   );
 }

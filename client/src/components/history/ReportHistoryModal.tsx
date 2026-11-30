@@ -12,6 +12,7 @@ import {
 import { api } from '../../lib/api';
 import { useTranslation } from '../../i18n';
 import { ModalDialog } from '../ui/ModalDialog';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { HistoryListSkeleton } from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
 import {
@@ -125,7 +126,12 @@ export function ReportHistoryModal({
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: 'summary' | 'submission';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const tabButtonRefs = useRef<Map<HistoryTabKey, HTMLButtonElement>>(new Map());
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,7 +147,7 @@ export function ReportHistoryModal({
     setActiveTab(initialTab);
     setSummaryPage(1);
     setSubmissionPage(1);
-    setConfirmDeleteId(null);
+    setDeleteTarget(null);
     setLoadError(null);
   }, [isOpen, initialTab]);
 
@@ -149,7 +155,7 @@ export function ReportHistoryModal({
     async (tab: HistoryTabKey, page: number) => {
       setIsLoading(true);
       setLoadError(null);
-      setConfirmDeleteId(null);
+      setDeleteTarget(null);
       try {
         if (tab === 'summaries') {
           const res = await api.reports.listSummaries(page, PAGE_SIZE);
@@ -187,39 +193,40 @@ export function ReportHistoryModal({
     copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleConfirmDeleteSummary = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
     try {
-      await api.reports.delete(id);
-      showToast({ title: dict.toasts.reportDeleted, variant: 'info' });
-      const nextPage =
-        summaries.items.length === 1 && summaryPage > 1 ? summaryPage - 1 : summaryPage;
-      if (nextPage !== summaryPage) {
-        setSummaryPage(nextPage);
+      if (deleteTarget.kind === 'summary') {
+        await api.reports.delete(deleteTarget.id);
+        showToast({ title: dict.toasts.reportDeleted, variant: 'info' });
+        const nextPage =
+          summaries.items.length === 1 && summaryPage > 1 ? summaryPage - 1 : summaryPage;
+        setDeleteTarget(null);
+        if (nextPage !== summaryPage) {
+          setSummaryPage(nextPage);
+        } else {
+          await loadActiveTabPage('summaries', summaryPage);
+        }
       } else {
-        await loadActiveTabPage('summaries', summaryPage);
+        await api.reports.deleteSubmission(deleteTarget.id);
+        showToast({ title: dict.historyModal.submissionDeletedToast, variant: 'info' });
+        const nextPage =
+          submissions.items.length === 1 && submissionPage > 1
+            ? submissionPage - 1
+            : submissionPage;
+        setDeleteTarget(null);
+        if (nextPage !== submissionPage) {
+          setSubmissionPage(nextPage);
+        } else {
+          await loadActiveTabPage('submissions', submissionPage);
+        }
       }
     } catch (err) {
       showToast({ title: (err as Error).message || dict.historyModal.loadError, variant: 'error' });
+      setDeleteTarget(null);
     } finally {
-      setConfirmDeleteId(null);
-    }
-  };
-
-  const handleConfirmDeleteSubmission = async (id: string) => {
-    try {
-      await api.reports.deleteSubmission(id);
-      showToast({ title: dict.historyModal.submissionDeletedToast, variant: 'info' });
-      const nextPage =
-        submissions.items.length === 1 && submissionPage > 1 ? submissionPage - 1 : submissionPage;
-      if (nextPage !== submissionPage) {
-        setSubmissionPage(nextPage);
-      } else {
-        await loadActiveTabPage('submissions', submissionPage);
-      }
-    } catch (err) {
-      showToast({ title: (err as Error).message || dict.historyModal.loadError, variant: 'error' });
-    } finally {
-      setConfirmDeleteId(null);
+      setIsDeleting(false);
     }
   };
 
@@ -363,8 +370,6 @@ export function ReportHistoryModal({
           ) : (
             <ul role="list" className="space-y-3">
               {summaries.items.map((report, index) => {
-                const isConfirming = confirmDeleteId === report.id;
-
                 return (
                   <li
                     key={report.id}
@@ -409,34 +414,21 @@ export function ReportHistoryModal({
                           )}
                         </button>
 
-                        {!isConfirming ? (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(report.id)}
-                            title={dict.historyModal.deleteTooltip}
-                            aria-label={dict.historyModal.deleteTooltip}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmDeleteSummary(report.id)}
-                              className="px-2.5 py-1 rounded-md text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer"
-                            >
-                              {dict.historyModal.confirmDeleteBtn}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-200 bg-slate-700 hover:bg-slate-600 border border-slate-600 transition-colors cursor-pointer"
-                            >
-                              {dict.common.cancel}
-                            </button>
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: 'summary',
+                              id: report.id,
+                              label: new Date(report.createdAt).toLocaleString(dateLocale),
+                            })
+                          }
+                          title={dict.historyModal.deleteTooltip}
+                          aria-label={dict.historyModal.deleteTooltip}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
 
@@ -455,7 +447,6 @@ export function ReportHistoryModal({
         ) : (
           <ul role="list" className="space-y-3">
             {submissions.items.map((item, index) => {
-              const isConfirming = confirmDeleteId === item.id;
               const sourceMeta = getSourceBadgeMeta(item.source, {
                 manual: dict.historyModal.sourceManual,
                 mcp: dict.historyModal.sourceMcp,
@@ -533,34 +524,21 @@ export function ReportHistoryModal({
                         </button>
                       )}
 
-                      {!isConfirming ? (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          title={dict.historyModal.deleteTooltip}
-                          aria-label={dict.historyModal.deleteTooltip}
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleConfirmDeleteSubmission(item.id)}
-                            className="px-2.5 py-1 rounded-md text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer"
-                          >
-                            {dict.historyModal.confirmDeleteBtn}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-200 bg-slate-700 hover:bg-slate-600 border border-slate-600 transition-colors cursor-pointer"
-                          >
-                            {dict.common.cancel}
-                          </button>
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            kind: 'submission',
+                            id: item.id,
+                            label: `${item.platform}${item.meetingName ? ` • ${item.meetingName}` : ''} (${new Date(item.createdAt).toLocaleString(dateLocale)})`,
+                          })
+                        }
+                        title={dict.historyModal.deleteTooltip}
+                        aria-label={dict.historyModal.deleteTooltip}
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
 
@@ -614,6 +592,25 @@ export function ReportHistoryModal({
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title={
+          deleteTarget?.kind === 'submission'
+            ? dict.historyModal.confirmDeleteSubmissionTitle
+            : dict.historyModal.confirmDeleteSummaryTitle
+        }
+        description={
+          deleteTarget?.kind === 'submission'
+            ? dict.historyModal.confirmDeleteSubmissionDesc
+            : dict.historyModal.confirmDeleteSummaryDesc
+        }
+        itemLabel={deleteTarget?.label ?? null}
+        confirmLabel={dict.historyModal.confirmDeleteBtn}
+        isLoading={isDeleting}
+      />
     </ModalDialog>
   );
 }

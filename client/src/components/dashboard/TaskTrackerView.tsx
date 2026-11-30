@@ -6,6 +6,7 @@ import { useTranslation } from '../../i18n';
 import { getPrKey, getPrStateStyle, parsePullRequestRef } from '../../lib/activity-utils';
 import { api } from '../../lib/api';
 import { ShowcaseCard } from '../ui/ShowcaseCard';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { PrActivityCard } from './PrActivityCard';
 import {
   AlertCircle,
@@ -251,7 +252,7 @@ export function TaskTrackerView({
   const [editingTitle, setEditingTitle] = useState('');
   const [editingColor, setEditingColor] = useState<TaskColor>('sky');
   const [assigningTaskId, setAssigningTaskId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TrackingTask | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
   const slotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -407,7 +408,7 @@ export function TaskTrackerView({
     if (nextCompleted) {
       if (editingTaskId === task.id) setEditingTaskId(null);
       if (assigningTaskId === task.id) setAssigningTaskId(null);
-      if (confirmDeleteId === task.id) setConfirmDeleteId(null);
+      if (deleteTarget?.id === task.id) setDeleteTarget(null);
 
       if (!showCompleted) {
         triggerSmoothHide([task.id]);
@@ -777,7 +778,6 @@ export function TaskTrackerView({
             const dotClass = COLOR_DOT_CLASSES[task.color] || COLOR_DOT_CLASSES.sky;
             const isEditing = editingTaskId === task.id;
             const isAssigning = assigningTaskId === task.id;
-            const isConfirmingDel = confirmDeleteId === task.id;
             const isBusy = busyTaskId === task.id;
             const exitPhase = exitingTasks.get(task.id);
             const isCollapsing = exitPhase === 'collapsing';
@@ -963,43 +963,16 @@ export function TaskTrackerView({
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
 
-                        {!isConfirmingDel ? (
-                          <button
-                            type="button"
-                            title={dict.tasks.deleteTooltip}
-                            aria-label={dict.tasks.deleteTooltip}
-                            onClick={() => setConfirmDeleteId(task.id)}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={async () => {
-                                setBusyTaskId(task.id);
-                                try {
-                                  await onDeleteTask(task.id);
-                                  setConfirmDeleteId(null);
-                                } finally {
-                                  setBusyTaskId(null);
-                                }
-                              }}
-                              className="min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 cursor-pointer"
-                            >
-                              {dict.tasks.confirmDeleteBtn}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="min-h-[30px] px-2 py-1 rounded-lg text-xs text-slate-200 bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.14] cursor-pointer"
-                            >
-                              {dict.common.cancel}
-                            </button>
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          title={dict.tasks.deleteTooltip}
+                          aria-label={dict.tasks.deleteTooltip}
+                          onClick={() => setDeleteTarget(task)}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
 
@@ -1106,6 +1079,26 @@ export function TaskTrackerView({
           })}
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setBusyTaskId(deleteTarget.id);
+          try {
+            await onDeleteTask(deleteTarget.id);
+            setDeleteTarget(null);
+          } finally {
+            setBusyTaskId(null);
+          }
+        }}
+        title={dict.tasks.confirmDeleteTitle}
+        description={dict.tasks.confirmDeleteDesc}
+        itemLabel={deleteTarget?.title ?? null}
+        confirmLabel={dict.tasks.confirmDeleteBtn}
+        isLoading={deleteTarget !== null && busyTaskId === deleteTarget.id}
+      />
     </div>
   );
 }

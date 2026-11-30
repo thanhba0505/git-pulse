@@ -263,6 +263,12 @@ export type AutoStandupRunStatus = 'RUNNING' | 'SUCCESS' | 'SKIPPED_NO_ACTIVITY'
 
 export type ReportPlatformType = 'PARABOL';
 
+export interface AutoStandupAiTarget {
+  engine: AiEngine;
+  connectionId: string | null;
+  model: string;
+}
+
 export interface AutoStandupConfig {
   id: string;
   name: string;
@@ -278,6 +284,12 @@ export interface AutoStandupConfig {
   parabolMeetingName: string | null;
   parabolPromptId: string | null;
   shareImmediately: boolean;
+  includePersonal: boolean;
+  includedOrgs: string[];
+  aiEngine: AiEngine | null;
+  aiConnectionId: string | null;
+  aiModel: string | null;
+  aiFallbackModels: AutoStandupAiTarget[];
   lastRunAt: string | null;
   lastStatus: AutoStandupRunStatus | null;
 }
@@ -366,4 +378,10 @@ export interface UpdateAutoStandupConfigInput {
   parabolMeetingName?: string | null;
   parabolPromptId?: string | null;
   shareImmediately?: boolean;
+  includePersonal?: boolean;
+  includedOrgs?: string[];
+  aiEngine?: AiEngine | null;
+  aiConnectionId?: string | null;
+  aiModel?: string | null;
+  aiFallbackModels?: AutoStandupAiTarget[];
 }

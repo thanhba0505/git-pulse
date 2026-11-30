@@ -26,6 +26,12 @@ describe('AutoStandupService', () => {
     parabolMeetingName: 'Daily Team Standup',
     parabolPromptId: 'prompt-1',
     shareImmediately: false,
+    includePersonal: true,
+    includedOrgs: [] as string[],
+    aiEngine: null as string | null,
+    aiConnectionId: null as string | null,
+    aiModel: null as string | null,
+    aiFallbackModels: [] as Array<{ engine: string; connectionId: string | null; model: string }>,
     lastRunAt: null,
     lastStatus: null,
     createdAt: new Date(),
@@ -198,9 +204,39 @@ describe('AutoStandupService', () => {
   });
 
   it('deletes the Gateway cron job before removing the local standup job', async () => {
+    mockS2S.call
+      .mockResolvedValueOnce({ deleted: true, id: 'gw-cron-1' })
+      .mockResolvedValueOnce([{ id: 'gw-legacy-1', jobKey: 'daily-standup-tick' }])
+      .mockResolvedValueOnce({ deleted: true, id: 'gw-legacy-1' });
+
     await service.deleteJob(userId, configId);
 
     expect(mockS2S.call).toHaveBeenCalledWith('central-gateway', '/cron/jobs/gw-cron-1', {
+      method: 'DELETE',
+    });
+    expect(mockS2S.call).toHaveBeenCalledWith('central-gateway', '/cron/jobs/gw-legacy-1', {
+      method: 'DELETE',
+    });
+    expect(mockPrisma.autoStandupConfig.delete).toHaveBeenCalledWith({
+      where: { id: configId },
+    });
+  });
+
+  it('falls back to Gateway jobKey lookup when deleting a migrated config without cronJobId', async () => {
+    mockPrisma.autoStandupConfig.findUnique.mockResolvedValueOnce({
+      ...baseConfigRecord,
+      cronJobId: null,
+    });
+    mockS2S.call
+      .mockResolvedValueOnce([
+        { id: 'gw-migrated-1', jobKey: `standup-${configId}` },
+        { id: 'gw-other', jobKey: 'standup-other' },
+      ])
+      .mockResolvedValueOnce({ deleted: true, id: 'gw-migrated-1' });
+
+    await service.deleteJob(userId, configId);
+
+    expect(mockS2S.call).toHaveBeenCalledWith('central-gateway', '/cron/jobs/gw-migrated-1', {
       method: 'DELETE',
     });
     expect(mockPrisma.autoStandupConfig.delete).toHaveBeenCalledWith({
@@ -350,5 +386,66 @@ describe('AutoStandupService', () => {
     expect(run.errorCode).toBe('PARABOL_MEETING_NOT_FOUND');
     expect(run.errorMessage).toContain('Meeting Parabol');
     expect(mockGitHub.fetchActivity).not.toHaveBeenCalled();
+  });
+
+  it('passes per-job GitHub scope overrides and falls back to secondary AI models on error', async () => {
+    mockPrisma.autoStandupConfig.findUnique.mockResolvedValueOnce({
+      ...baseConfigRecord,
+      includePersonal: false,
+      includedOrgs: ['nanocohub'],
+      aiEngine: 'GROQ',
+      aiConnectionId: 'groq-conn-1',
+      aiModel: 'llama-3.3-70b-versatile',
+      aiFallbackModels: [
+        {
+          engine: 'GOOGLE_GEMINI',
+          connectionId: 'gemini-conn-1',
+          model: 'gemini-2.5-flash',
+        },
+      ],
+    });
+
+    mockAi.summarize
+      .mockRejectedValueOnce(new BadRequestException('Groq rate limit exceeded'))
+      .mockResolvedValueOnce({
+        success: true,
+        reportId: 'rep-fallback',
+        bullets: ['Completed task via Gemini fallback'],
+        rawText: '• Completed task via Gemini fallback',
+        modelUsed: 'gemini-2.5-flash',
+        engine: 'GOOGLE_GEMINI',
+      });
+
+    const run = await service.runNowForJob(userId, configId);
+
+    expect(mockGitHub.fetchActivity).toHaveBeenCalledWith(userId, expect.any(String), undefined, {
+      includePersonal: false,
+      includedOrgs: ['nanocohub'],
+    });
+    expect(mockAi.summarize).toHaveBeenCalledTimes(2);
+    expect(mockAi.summarize).toHaveBeenNthCalledWith(
+      1,
+      userId,
+      expect.objectContaining({
+        engine: 'GROQ',
+        connectionId: 'groq-conn-1',
+        model: 'llama-3.3-70b-versatile',
+      }),
+      undefined,
+      { saveToHistory: true },
+    );
+    expect(mockAi.summarize).toHaveBeenNthCalledWith(
+      2,
+      userId,
+      expect.objectContaining({
+        engine: 'GOOGLE_GEMINI',
+        connectionId: 'gemini-conn-1',
+        model: 'gemini-2.5-flash',
+      }),
+      undefined,
+      { saveToHistory: true },
+    );
+    expect(run.status).toBe('SUCCESS');
+    expect(mockParabol.submitStandup).toHaveBeenCalledTimes(1);
   });
 });

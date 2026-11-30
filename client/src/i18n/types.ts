@@ -159,6 +159,8 @@ export interface TasksDictionary {
   saveRenameBtn: string;
   deleteTooltip: string;
   confirmDeleteBtn: string;
+  confirmDeleteTitle: string;
+  confirmDeleteDesc: string;
   activeCompletedSummary: string;
   progressSummary: string;
   removeItemAria: string;
@@ -373,6 +375,8 @@ export interface GithubModalDictionary {
   tokenRevokedDesc: string;
   disconnectBtn: string;
   disconnectConfirmBtn: string;
+  disconnectConfirmTitle: string;
+  disconnectConfirmDesc: string;
   disconnectingBtn: string;
   patLabel: string;
   createTokenLink: string;
@@ -398,6 +402,10 @@ export interface HistoryModalDictionary {
   copyTooltip: string;
   deleteTooltip: string;
   confirmDeleteBtn: string;
+  confirmDeleteSummaryTitle: string;
+  confirmDeleteSummaryDesc: string;
+  confirmDeleteSubmissionTitle: string;
+  confirmDeleteSubmissionDesc: string;
   sourceManual: string;
   sourceMcp: string;
   sourceAutoCron: string;
@@ -665,10 +673,40 @@ export interface SettingsModalDictionary {
   autoStandupEditJobBtn: string;
   autoStandupDeleteJobBtn: string;
   autoStandupConfirmDeleteBtn: string;
+  autoStandupConfirmDeleteTitle: string;
+  autoStandupConfirmDeleteDesc: string;
+  confirmDisconnectGitTitle: string;
+  confirmDisconnectGitDesc: string;
+  confirmDeleteParabolTitle: string;
+  confirmDeleteParabolDesc: string;
+  confirmDeleteAiTitle: string;
+  confirmDeleteAiDesc: string;
+  mcpConfirmRevokeTitle: string;
+  mcpConfirmRevokeDesc: string;
   autoStandupDeletedToast: string;
   autoStandupDeleteError: string;
   autoStandupEditorCreateTitle: string;
   autoStandupEditorEditTitle: string;
+  autoStandupScopeSection: string;
+  autoStandupPersonalScopeLabel: string;
+  autoStandupOrgsScopeLabel: string;
+  autoStandupOrgsAllHint: string;
+  autoStandupOrgsAllBadge: string;
+  autoStandupAiSection: string;
+  autoStandupAiProviderLabel: string;
+  autoStandupAiModelLabel: string;
+  autoStandupAiAutoOption: string;
+  autoStandupAiAutoOptionDesc: string;
+  autoStandupCheckModelBtn: string;
+  autoStandupCheckingModelBtn: string;
+  autoStandupModelAvailableMsg: string;
+  autoStandupModelUnavailableMsg: string;
+  autoStandupFallbackLabel: string;
+  autoStandupFallbackDesc: string;
+  autoStandupAddFallbackBtn: string;
+  autoStandupFallbackEmptyHint: string;
+  autoStandupFallbackCountBadge: string;
+  autoStandupNoOrgsDetected: string;
 }
 
 export interface ReportConnectModalDictionary {

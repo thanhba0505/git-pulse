@@ -594,6 +594,7 @@ export class GitHubService {
     userId: string,
     sinceIso?: string,
     meta?: RequestMetadata,
+    prefsOverride?: Partial<Pick<FetchPreferences, 'includePersonal' | 'includedOrgs'>>,
   ): Promise<PrActivity[]> {
     const { token, username, accountId } = await this.getDecryptedToken(
       userId,
@@ -601,9 +602,20 @@ export class GitHubService {
       meta,
     );
 
-    const prefs = this.settingsService
+    const basePrefs = this.settingsService
       ? (await this.settingsService.getSettings(userId)).fetchPreferences
       : normalizeFetchPreferences(null);
+    const prefs: FetchPreferences = prefsOverride
+      ? {
+          ...basePrefs,
+          ...(prefsOverride.includePersonal !== undefined
+            ? { includePersonal: prefsOverride.includePersonal }
+            : {}),
+          ...(prefsOverride.includedOrgs !== undefined
+            ? { includedOrgs: prefsOverride.includedOrgs }
+            : {}),
+        }
+      : basePrefs;
 
     let since: Date;
     if (sinceIso) {

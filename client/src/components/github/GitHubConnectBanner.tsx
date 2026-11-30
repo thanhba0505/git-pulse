@@ -5,6 +5,7 @@ import { GitStatus } from '../../types';
 import { formatExpiration } from '../../lib/activity-utils';
 import { useTranslation } from '../../i18n';
 import { ModalDialog } from '../ui/ModalDialog';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { Input } from '../ui/Input';
 import {
   GitBranch,
@@ -40,12 +41,12 @@ export function GitHubConnectModal({
   const [showPat, setShowPat] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setError(null);
-      setConfirmingDisconnect(false);
+      setIsConfirmOpen(false);
       setShowPat(false);
     }
   }, [isOpen]);
@@ -75,10 +76,11 @@ export function GitHubConnectModal({
     setError(null);
     try {
       await onDisconnect(status.activeAccountId);
-      setConfirmingDisconnect(false);
+      setIsConfirmOpen(false);
       onClose();
     } catch (err) {
       setError((err as Error).message || dict.githubModal.patSaveError);
+      setIsConfirmOpen(false);
     } finally {
       setIsLoading(false);
     }
@@ -212,40 +214,16 @@ export function GitHubConnectModal({
               </div>
             )}
 
-            {/* Footer & Inline 2-Step Disconnect Confirmation */}
+            {/* Footer & Disconnect Trigger */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 pt-2 border-t border-slate-700/80">
-              {!confirmingDisconnect ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingDisconnect(true)}
-                  disabled={isLoading}
-                  className="inline-flex items-center justify-center min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-semibold text-rose-300 hover:text-rose-200 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                >
-                  {dict.githubModal.disconnectBtn}
-                </button>
-              ) : (
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleConfirmDisconnect}
-                    disabled={isLoading}
-                    className="inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {isLoading
-                      ? dict.githubModal.disconnectingBtn
-                      : dict.githubModal.disconnectConfirmBtn}
-                  </button>
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => setConfirmingDisconnect(false)}
-                    disabled={isLoading}
-                    className="inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-100 bg-slate-700 hover:bg-slate-600 border border-slate-600 transition-colors cursor-pointer"
-                  >
-                    {dict.common.cancel}
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsConfirmOpen(true)}
+                disabled={isLoading}
+                className="inline-flex items-center justify-center min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-semibold text-rose-300 hover:text-rose-200 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                {dict.githubModal.disconnectBtn}
+              </button>
             </div>
           </div>
         ) : (
@@ -314,6 +292,17 @@ export function GitHubConnectModal({
           </form>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={isConfirmOpen}
+        onClose={() => setIsConfirmOpen(false)}
+        onConfirm={handleConfirmDisconnect}
+        title={dict.githubModal.disconnectConfirmTitle}
+        description={dict.githubModal.disconnectConfirmDesc}
+        itemLabel={status.gitUsername ? `@${status.gitUsername}` : null}
+        confirmLabel={dict.githubModal.disconnectConfirmBtn}
+        isLoading={isLoading}
+      />
     </ModalDialog>
   );
 }
