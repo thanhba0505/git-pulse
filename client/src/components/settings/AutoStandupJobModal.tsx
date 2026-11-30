@@ -2,8 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AiConnectionSummary,
+  AiEngine,
+  AutoStandupAiTarget,
   AutoStandupConfig,
   CronSyncStatus,
+  GitAccountSummary,
+  GitHubWorkspacesResponse,
   ParabolConnectionSummary,
   ParabolStandupMeeting,
   ReportPlatformType,
@@ -19,10 +24,17 @@ import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Building2,
   CalendarClock,
+  Check,
+  CheckCircle2,
   Loader2,
+  Plus,
   RefreshCw,
   Save,
+  Sparkles,
   X,
 } from 'lucide-react';
 
@@ -38,15 +50,39 @@ interface JobDraft {
   parabolMeetingName: string | null;
   parabolPromptId: string | null;
   shareImmediately: boolean;
+  includePersonal: boolean;
+  includedOrgs: string[];
+  aiToolKey: string;
+  aiModel: string;
+  aiFallbackModels: AutoStandupAiTarget[];
+}
+
+interface ModelCheckResult {
+  status: 'idle' | 'checking' | 'available' | 'unavailable';
+  latencyMs?: number;
+  reason?: string;
 }
 
 interface AutoStandupJobModalProps {
   isOpen: boolean;
   editingJob: AutoStandupConfig | null;
+  accounts: readonly GitAccountSummary[];
+  aiConnections: readonly AiConnectionSummary[];
+  workspaces: GitHubWorkspacesResponse | null;
   parabolConnections: readonly ParabolConnectionSummary[];
+  onRefreshAiModels: (connectionId: string) => Promise<void>;
   onClose: () => void;
   onSaved: (jobs: AutoStandupConfig[], cronSync?: CronSyncStatus) => void;
 }
+
+const AUTO_AI_TOOL_KEY = 'auto';
+const GITHUB_AI_TOOL_KEY = 'builtin:github';
+const MAX_FALLBACK_MODELS = 5;
+
+const GITHUB_DEFAULT_MODELS = [
+  { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' },
+  { id: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B Instruct' },
+] as const;
 
 const COMMON_TIMEZONES = [
   'Asia/Ho_Chi_Minh',
@@ -60,11 +96,98 @@ const COMMON_TIMEZONES = [
   'America/New_York',
 ] as const;
 
+function resolveToolKeyFromConfig(
+  aiEngine: AiEngine | null,
+  aiConnectionId: string | null,
+  aiConnections: readonly AiConnectionSummary[],
+): string {
+  if (!aiEngine) return AUTO_AI_TOOL_KEY;
+  if (aiEngine === 'GITHUB_MODELS') return GITHUB_AI_TOOL_KEY;
+  if (aiConnectionId && aiConnections.some((c) => c.id === aiConnectionId)) {
+    return `conn:${aiConnectionId}`;
+  }
+  const byProvider = aiConnections.find((c) => c.provider === aiEngine && c.status === 'ACTIVE');
+  return byProvider ? `conn:${byProvider.id}` : AUTO_AI_TOOL_KEY;
+}
+
+function parseToolKey(
+  toolKey: string,
+  aiConnections: readonly AiConnectionSummary[],
+): {
+  engine: AiEngine | null;
+  connectionId: string | null;
+  connection: AiConnectionSummary | null;
+} {
+  if (toolKey === AUTO_AI_TOOL_KEY) {
+    return { engine: null, connectionId: null, connection: null };
+  }
+  if (toolKey === GITHUB_AI_TOOL_KEY) {
+    return { engine: 'GITHUB_MODELS', connectionId: null, connection: null };
+  }
+  if (toolKey.startsWith('conn:')) {
+    const id = toolKey.slice(5);
+    const conn = aiConnections.find((c) => c.id === id) ?? null;
+    if (conn) {
+      return { engine: conn.provider, connectionId: conn.id, connection: conn };
+    }
+  }
+  return { engine: null, connectionId: null, connection: null };
+}
+
+function getModelsForToolKey(
+  toolKey: string,
+  aiConnections: readonly AiConnectionSummary[],
+): Array<{ value: string; label: string; description?: string }> {
+  if (toolKey === GITHUB_AI_TOOL_KEY) {
+    return GITHUB_DEFAULT_MODELS.map((m) => ({ value: m.id, label: m.label }));
+  }
+  if (toolKey.startsWith('conn:')) {
+    const id = toolKey.slice(5);
+    const conn = aiConnections.find((c) => c.id === id);
+    if (conn) {
+      return conn.availableModels.map((m) => ({
+        value: m.id,
+        label: m.label,
+        description: m.description,
+      }));
+    }
+  }
+  return [];
+}
+
+const PREFERRED_MODELS = [
+  'gemini-2.5-flash',
+  'llama-3.3-70b-versatile',
+  'openai/gpt-4o-mini',
+  'llama-3.1-8b-instant',
+] as const;
+
+function pickPreferredModel(
+  models: readonly { value: string; label: string; description?: string }[],
+): string {
+  for (const preferred of PREFERRED_MODELS) {
+    if (models.some((m) => m.value === preferred)) {
+      return preferred;
+    }
+  }
+  const chatModel = models.find(
+    (m) => !/(prompt-guard|whisper|tts|playai|orpheus|safeguard|embed)/i.test(m.value),
+  );
+  return chatModel?.value ?? models[0]?.value ?? '';
+}
+
 function buildInitialDraft(
   editingJob: AutoStandupConfig | null,
   defaultConnectionId: string | null,
+  aiConnections: readonly AiConnectionSummary[],
 ): JobDraft {
   if (editingJob) {
+    const aiToolKey = resolveToolKeyFromConfig(
+      editingJob.aiEngine,
+      editingJob.aiConnectionId,
+      aiConnections,
+    );
+    const models = getModelsForToolKey(aiToolKey, aiConnections);
     return {
       name: editingJob.name,
       enabled: editingJob.enabled,
@@ -77,8 +200,17 @@ function buildInitialDraft(
       parabolMeetingName: editingJob.parabolMeetingName,
       parabolPromptId: editingJob.parabolPromptId,
       shareImmediately: editingJob.shareImmediately,
+      includePersonal: editingJob.includePersonal,
+      includedOrgs: [...editingJob.includedOrgs],
+      aiToolKey,
+      aiModel: editingJob.aiModel ?? pickPreferredModel(models),
+      aiFallbackModels: [...editingJob.aiFallbackModels],
     };
   }
+
+  const defaultAiConn = aiConnections.find((c) => c.status === 'ACTIVE') ?? null;
+  const defaultToolKey = defaultAiConn ? `conn:${defaultAiConn.id}` : AUTO_AI_TOOL_KEY;
+  const defaultModels = getModelsForToolKey(defaultToolKey, aiConnections);
 
   return {
     name: '',
@@ -92,17 +224,26 @@ function buildInitialDraft(
     parabolMeetingName: null,
     parabolPromptId: null,
     shareImmediately: false,
+    includePersonal: true,
+    includedOrgs: [],
+    aiToolKey: defaultToolKey,
+    aiModel: pickPreferredModel(defaultModels),
+    aiFallbackModels: [],
   };
 }
 
 export function AutoStandupJobModal({
   isOpen,
   editingJob,
+  accounts,
+  aiConnections,
+  workspaces,
   parabolConnections,
+  onRefreshAiModels,
   onClose,
   onSaved,
 }: AutoStandupJobModalProps) {
-  const { dict } = useTranslation();
+  const { dict, t } = useTranslation();
 
   const fallbackParabolConn = useMemo(
     () =>
@@ -113,12 +254,32 @@ export function AutoStandupJobModal({
     [parabolConnections],
   );
 
+  const activeGitAccount = useMemo(
+    () => accounts.find((a) => a.isActive) ?? accounts[0] ?? null,
+    [accounts],
+  );
+
   const [draft, setDraft] = useState<JobDraft>(() =>
-    buildInitialDraft(editingJob, fallbackParabolConn?.id ?? null),
+    buildInitialDraft(editingJob, fallbackParabolConn?.id ?? null, aiConnections),
   );
   const [meetings, setMeetings] = useState<ParabolStandupMeeting[]>([]);
   const [meetingsLoaded, setMeetingsLoaded] = useState(false);
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(false);
+  const [isRefreshingAi, setIsRefreshingAi] = useState(false);
+  const [primaryCheck, setPrimaryCheck] = useState<ModelCheckResult>({ status: 'idle' });
+  const [fallbackChecks, setFallbackChecks] = useState<Record<string, ModelCheckResult>>({});
+
+  const defaultPickerToolKey = useMemo(() => {
+    const active = aiConnections.find((c) => c.status === 'ACTIVE');
+    return active ? `conn:${active.id}` : GITHUB_AI_TOOL_KEY;
+  }, [aiConnections]);
+
+  const [fbToolKey, setFbToolKey] = useState<string>(defaultPickerToolKey);
+  const [fbModel, setFbModel] = useState<string>(() => {
+    const models = getModelsForToolKey(defaultPickerToolKey, aiConnections);
+    return pickPreferredModel(models);
+  });
+
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,13 +311,18 @@ export function AutoStandupJobModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const nextDraft = buildInitialDraft(editingJob, fallbackParabolConn?.id ?? null);
+    const nextDraft = buildInitialDraft(editingJob, fallbackParabolConn?.id ?? null, aiConnections);
     setDraft(nextDraft);
     setError(null);
+    setPrimaryCheck({ status: 'idle' });
+    setFallbackChecks({});
     setMeetingsLoaded(false);
+    setFbToolKey(defaultPickerToolKey);
+    const pickerModels = getModelsForToolKey(defaultPickerToolKey, aiConnections);
+    setFbModel(pickPreferredModel(pickerModels));
     const connId = nextDraft.parabolConnectionId ?? fallbackParabolConn?.id ?? '';
     void loadMeetings(connId, false);
-  }, [isOpen, editingJob, fallbackParabolConn, loadMeetings]);
+  }, [isOpen, editingJob, fallbackParabolConn, aiConnections, defaultPickerToolKey, loadMeetings]);
 
   const effectiveConnectionId = draft.parabolConnectionId ?? fallbackParabolConn?.id ?? '';
   const selectedConnection = useMemo(
@@ -165,6 +331,72 @@ export function AutoStandupJobModal({
   );
   const isSelectedAccountMissing = Boolean(draft.parabolConnectionId && !selectedConnection);
   const isAccountUsable = Boolean(selectedConnection && selectedConnection.status === 'ACTIVE');
+
+  const parsedPrimaryAi = useMemo(
+    () => parseToolKey(draft.aiToolKey, aiConnections),
+    [draft.aiToolKey, aiConnections],
+  );
+
+  const aiProviderOptions = useMemo<SelectOption<string>[]>(() => {
+    const items: SelectOption<string>[] = [
+      {
+        value: AUTO_AI_TOOL_KEY,
+        label: dict.settingsModal.autoStandupAiAutoOption,
+        description: dict.settingsModal.autoStandupAiAutoOptionDesc,
+      },
+      {
+        value: GITHUB_AI_TOOL_KEY,
+        label: dict.aiConsole.githubModelsLabel,
+        description: dict.aiConsole.githubModelsDesc,
+      },
+      ...aiConnections.map((conn) => {
+        const providerName =
+          conn.provider === 'GROQ'
+            ? dict.aiConsole.groqProviderLabel
+            : dict.aiConsole.geminiProviderLabel;
+        return {
+          value: `conn:${conn.id}`,
+          label: `${providerName} (${conn.label})`,
+          description: conn.maskedKey,
+          ...(conn.status === 'REVOKED'
+            ? { badge: dict.aiConsole.revokedBadge, badgeTone: 'rose' as const }
+            : {}),
+        };
+      }),
+    ];
+    return items;
+  }, [aiConnections, dict]);
+
+  const fallbackProviderOptions = useMemo<SelectOption<string>[]>(
+    () => aiProviderOptions.filter((opt) => opt.value !== AUTO_AI_TOOL_KEY),
+    [aiProviderOptions],
+  );
+
+  const primaryModelOptions = useMemo<SelectOption<string>[]>(() => {
+    const base = getModelsForToolKey(draft.aiToolKey, aiConnections);
+    if (draft.aiModel && !base.some((m) => m.value === draft.aiModel)) {
+      return [{ value: draft.aiModel, label: draft.aiModel }, ...base];
+    }
+    return base;
+  }, [draft.aiToolKey, draft.aiModel, aiConnections]);
+
+  const fallbackPickerModelOptions = useMemo<SelectOption<string>[]>(
+    () => getModelsForToolKey(fbToolKey, aiConnections),
+    [fbToolKey, aiConnections],
+  );
+
+  const availableOrgs = useMemo(() => {
+    const orgMap = new Map<string, { login: string; avatarUrl?: string | null }>();
+    for (const org of workspaces?.organizations ?? []) {
+      orgMap.set(org.login, { login: org.login, avatarUrl: org.avatarUrl });
+    }
+    for (const login of draft.includedOrgs) {
+      if (!orgMap.has(login)) {
+        orgMap.set(login, { login });
+      }
+    }
+    return Array.from(orgMap.values());
+  }, [workspaces, draft.includedOrgs]);
 
   const timezoneOptions = useMemo<SelectOption<string>[]>(() => {
     const set = new Set<string>(COMMON_TIMEZONES);
@@ -286,6 +518,159 @@ export function AutoStandupJobModal({
     return opts;
   }, [meetingPrompts, draft.parabolPromptId, isSelectedPromptMissing]);
 
+  const handleSelectAiProvider = (nextKey: string) => {
+    const nextModels = getModelsForToolKey(nextKey, aiConnections);
+    setDraft((prev) => ({
+      ...prev,
+      aiToolKey: nextKey,
+      aiModel: pickPreferredModel(nextModels),
+    }));
+    setPrimaryCheck({ status: 'idle' });
+  };
+
+  const handleSelectAiModel = (nextModel: string) => {
+    setDraft((prev) => ({ ...prev, aiModel: nextModel }));
+    setPrimaryCheck({ status: 'idle' });
+  };
+
+  const handleRefreshPrimaryModels = async () => {
+    if (!parsedPrimaryAi.connectionId) return;
+    setIsRefreshingAi(true);
+    try {
+      await onRefreshAiModels(parsedPrimaryAi.connectionId);
+    } finally {
+      setIsRefreshingAi(false);
+    }
+  };
+
+  const handleCheckPrimaryModel = async () => {
+    if (!parsedPrimaryAi.engine || !draft.aiModel) return;
+    setPrimaryCheck({ status: 'checking' });
+    try {
+      const res = await api.ai.checkAvailability({
+        engine: parsedPrimaryAi.engine,
+        connectionId: parsedPrimaryAi.connectionId ?? undefined,
+        model: draft.aiModel,
+      });
+      if (res.available) {
+        setPrimaryCheck({ status: 'available', latencyMs: res.latencyMs });
+      } else {
+        setPrimaryCheck({
+          status: 'unavailable',
+          reason: res.reason || res.reasonCode || 'Model unavailable',
+        });
+      }
+    } catch (err) {
+      setPrimaryCheck({
+        status: 'unavailable',
+        reason: err instanceof Error ? err.message : 'Check failed',
+      });
+    }
+  };
+
+  const getFallbackKey = (item: AutoStandupAiTarget) =>
+    `${item.engine}:${item.connectionId ?? ''}:${item.model}`;
+
+  const handleCheckFallbackModel = async (item: AutoStandupAiTarget) => {
+    const key = getFallbackKey(item);
+    setFallbackChecks((prev) => ({ ...prev, [key]: { status: 'checking' } }));
+    try {
+      const res = await api.ai.checkAvailability({
+        engine: item.engine,
+        connectionId: item.connectionId ?? undefined,
+        model: item.model,
+      });
+      setFallbackChecks((prev) => ({
+        ...prev,
+        [key]: res.available
+          ? { status: 'available', latencyMs: res.latencyMs }
+          : {
+              status: 'unavailable',
+              reason: res.reason || res.reasonCode || 'Model unavailable',
+            },
+      }));
+    } catch (err) {
+      setFallbackChecks((prev) => ({
+        ...prev,
+        [key]: {
+          status: 'unavailable',
+          reason: err instanceof Error ? err.message : 'Check failed',
+        },
+      }));
+    }
+  };
+
+  const handleSelectFallbackProvider = (nextKey: string) => {
+    setFbToolKey(nextKey);
+    const nextModels = getModelsForToolKey(nextKey, aiConnections);
+    setFbModel(pickPreferredModel(nextModels));
+  };
+
+  const handleAddFallbackModel = () => {
+    const parsed = parseToolKey(fbToolKey, aiConnections);
+    if (!parsed.engine || !fbModel) return;
+    const newItem: AutoStandupAiTarget = {
+      engine: parsed.engine,
+      connectionId: parsed.connectionId,
+      model: fbModel,
+    };
+    const newKey = getFallbackKey(newItem);
+    const primaryKey = parsedPrimaryAi.engine
+      ? `${parsedPrimaryAi.engine}:${parsedPrimaryAi.connectionId ?? ''}:${draft.aiModel}`
+      : '';
+    if (
+      newKey === primaryKey ||
+      draft.aiFallbackModels.some((f) => getFallbackKey(f) === newKey) ||
+      draft.aiFallbackModels.length >= MAX_FALLBACK_MODELS
+    ) {
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      aiFallbackModels: [...prev.aiFallbackModels, newItem],
+    }));
+  };
+
+  const handleRemoveFallbackModel = (index: number) => {
+    setDraft((prev) => ({
+      ...prev,
+      aiFallbackModels: prev.aiFallbackModels.filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const handleMoveFallbackModel = (index: number, direction: -1 | 1) => {
+    setDraft((prev) => {
+      const targetIdx = index + direction;
+      if (targetIdx < 0 || targetIdx >= prev.aiFallbackModels.length) return prev;
+      const next = [...prev.aiFallbackModels];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...prev, aiFallbackModels: next };
+    });
+  };
+
+  const formatTargetProviderName = (item: AutoStandupAiTarget) => {
+    if (item.engine === 'GITHUB_MODELS') return dict.aiConsole.githubModelsLabel;
+    const conn = aiConnections.find((c) => c.id === item.connectionId);
+    const base =
+      item.engine === 'GROQ'
+        ? dict.aiConsole.groqProviderLabel
+        : dict.aiConsole.geminiProviderLabel;
+    return conn ? `${base} (${conn.label})` : base;
+  };
+
+  const toggleOrg = (login: string) => {
+    setDraft((prev) => {
+      const exists = prev.includedOrgs.includes(login);
+      return {
+        ...prev,
+        includedOrgs: exists
+          ? prev.includedOrgs.filter((item) => item !== login)
+          : [...prev.includedOrgs, login],
+      };
+    });
+  };
+
   const handleSelectAccount = (connectionId: string) => {
     setDraft((prev) => ({
       ...prev,
@@ -348,6 +733,12 @@ export function AutoStandupJobModal({
         parabolMeetingName: draft.parabolMeetingName,
         parabolPromptId: effectivePromptId || draft.parabolPromptId,
         shareImmediately: draft.shareImmediately,
+        includePersonal: draft.includePersonal,
+        includedOrgs: draft.includedOrgs,
+        aiEngine: parsedPrimaryAi.engine,
+        aiConnectionId: parsedPrimaryAi.connectionId,
+        aiModel: parsedPrimaryAi.engine ? draft.aiModel || null : null,
+        aiFallbackModels: draft.aiFallbackModels,
       };
 
       const nextState = editingJob
@@ -361,6 +752,18 @@ export function AutoStandupJobModal({
       setIsSaving(false);
     }
   };
+
+  const canAddSelectedFallback = useMemo(() => {
+    if (draft.aiFallbackModels.length >= MAX_FALLBACK_MODELS) return false;
+    const parsed = parseToolKey(fbToolKey, aiConnections);
+    if (!parsed.engine || !fbModel) return false;
+    const candidateKey = `${parsed.engine}:${parsed.connectionId ?? ''}:${fbModel}`;
+    const primaryKey = parsedPrimaryAi.engine
+      ? `${parsedPrimaryAi.engine}:${parsedPrimaryAi.connectionId ?? ''}:${draft.aiModel}`
+      : '';
+    if (candidateKey === primaryKey) return false;
+    return !draft.aiFallbackModels.some((f) => getFallbackKey(f) === candidateKey);
+  }, [draft.aiFallbackModels, draft.aiModel, fbToolKey, fbModel, aiConnections, parsedPrimaryAi]);
 
   return (
     <ModalDialog
@@ -499,6 +902,313 @@ export function AutoStandupJobModal({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* GitHub Scope (Personal + Organizations / Companies) */}
+          <div className="rounded-xl bg-[#152033]/75 border border-slate-700/80 p-3.5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{dict.settingsModal.autoStandupScopeSection}</span>
+            </div>
+
+            <ToggleSwitchRow
+              id="auto-standup-include-personal"
+              label={
+                activeGitAccount
+                  ? `${dict.settingsModal.autoStandupPersonalScopeLabel} (@${activeGitAccount.gitUsername})`
+                  : dict.settingsModal.autoStandupPersonalScopeLabel
+              }
+              checked={draft.includePersonal}
+              disabled={isSaving}
+              onChange={(includePersonal) => setDraft((prev) => ({ ...prev, includePersonal }))}
+              className="rounded-lg bg-[#1B273B]/80 border border-slate-700/75"
+            />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300">
+                  {dict.settingsModal.autoStandupOrgsScopeLabel}
+                </span>
+                {draft.includedOrgs.length === 0 && (
+                  <span className="text-xs text-sky-300 font-medium">
+                    {dict.settingsModal.autoStandupOrgsAllBadge}
+                  </span>
+                )}
+              </div>
+
+              {availableOrgs.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  {dict.settingsModal.autoStandupNoOrgsDetected}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {availableOrgs.map((org) => {
+                    const selected = draft.includedOrgs.includes(org.login);
+                    return (
+                      <button
+                        key={org.login}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={isSaving}
+                        onClick={() => toggleOrg(org.login)}
+                        className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+                          selected
+                            ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                            : 'bg-[#1B273B]/75 text-slate-300 border-slate-600/75 hover:border-slate-500'
+                        }`}
+                      >
+                        {org.avatarUrl && (
+                          <img
+                            src={org.avatarUrl}
+                            alt=""
+                            className="w-4 h-4 rounded-sm object-cover shrink-0"
+                          />
+                        )}
+                        <span>{org.login}</span>
+                        {selected && <Check className="w-3 h-3 text-sky-300" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {dict.settingsModal.autoStandupOrgsAllHint}
+              </p>
+            </div>
+          </div>
+
+          {/* AI Provider, Primary Model, Availability Check & Fallback Models */}
+          <div className="rounded-xl bg-[#152033]/75 border border-slate-700/80 p-3.5 space-y-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{dict.settingsModal.autoStandupAiSection}</span>
+            </div>
+
+            <Select
+              id="auto-standup-ai-provider"
+              label={dict.settingsModal.autoStandupAiProviderLabel}
+              value={draft.aiToolKey}
+              options={aiProviderOptions}
+              onChange={handleSelectAiProvider}
+              disabled={isSaving}
+            />
+
+            {draft.aiToolKey !== AUTO_AI_TOOL_KEY && (
+              <div className="space-y-2.5">
+                <Select
+                  id="auto-standup-ai-model"
+                  label={dict.settingsModal.autoStandupAiModelLabel}
+                  labelAction={
+                    parsedPrimaryAi.connectionId ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshPrimaryModels()}
+                        disabled={isSaving || isRefreshingAi}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${isRefreshingAi ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{dict.aiConsole.refreshModelsBtn}</span>
+                      </button>
+                    ) : undefined
+                  }
+                  value={draft.aiModel}
+                  options={primaryModelOptions}
+                  onChange={handleSelectAiModel}
+                  disabled={isSaving || primaryModelOptions.length === 0}
+                />
+
+                {/* Check Primary AI Model Button + Live Result */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSaving || !draft.aiModel || primaryCheck.status === 'checking'}
+                    onClick={() => void handleCheckPrimaryModel()}
+                    className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-lg text-xs font-medium text-sky-300 hover:text-sky-200 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 transition-colors cursor-pointer disabled:opacity-45"
+                  >
+                    {primaryCheck.status === 'checking' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {primaryCheck.status === 'checking'
+                        ? dict.settingsModal.autoStandupCheckingModelBtn
+                        : dict.settingsModal.autoStandupCheckModelBtn}
+                    </span>
+                  </button>
+
+                  {primaryCheck.status === 'available' && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300">
+                      <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {t('settingsModal.autoStandupModelAvailableMsg', {
+                          ms: primaryCheck.latencyMs ?? 0,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {primaryCheck.status === 'unavailable' && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-300 break-words">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {t('settingsModal.autoStandupModelUnavailableMsg', {
+                          reason: primaryCheck.reason ?? '',
+                        })}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Fallback AI Models */}
+            <div className="space-y-2.5 pt-2.5 border-t border-slate-700/75">
+              <div>
+                <div className="text-xs font-medium text-slate-200">
+                  {dict.settingsModal.autoStandupFallbackLabel}
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                  {dict.settingsModal.autoStandupFallbackDesc}
+                </p>
+              </div>
+
+              {draft.aiFallbackModels.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">
+                  {dict.settingsModal.autoStandupFallbackEmptyHint}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {draft.aiFallbackModels.map((item, idx) => {
+                    const fbKey = getFallbackKey(item);
+                    const checkState = fallbackChecks[fbKey] ?? { status: 'idle' };
+                    return (
+                      <div
+                        key={fbKey}
+                        className="rounded-lg bg-[#1B273B]/80 border border-slate-700/80 px-3 py-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1 py-0.5 rounded bg-slate-700/80 text-xs font-mono text-sky-300 shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-mono text-slate-100 truncate">
+                                {item.model}
+                              </div>
+                              <div className="text-xs text-slate-400 truncate">
+                                {formatTargetProviderName(item)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isSaving || checkState.status === 'checking'}
+                              onClick={() => void handleCheckFallbackModel(item)}
+                              title={dict.settingsModal.autoStandupCheckModelBtn}
+                              aria-label={`${dict.settingsModal.autoStandupCheckModelBtn}: ${item.model}`}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-sky-300 hover:bg-sky-500/15 border border-sky-400/25 cursor-pointer disabled:opacity-45"
+                            >
+                              {checkState.status === 'checking' ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSaving || idx === 0}
+                              onClick={() => handleMoveFallbackModel(idx, -1)}
+                              aria-label="Move up"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-300 hover:bg-white/[0.08] border border-white/[0.1] cursor-pointer disabled:opacity-35"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSaving || idx === draft.aiFallbackModels.length - 1}
+                              onClick={() => handleMoveFallbackModel(idx, 1)}
+                              aria-label="Move down"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-300 hover:bg-white/[0.08] border border-white/[0.1] cursor-pointer disabled:opacity-35"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleRemoveFallbackModel(idx)}
+                              aria-label={dict.common.close}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-rose-300 hover:bg-rose-500/15 border border-rose-500/25 cursor-pointer disabled:opacity-45"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {checkState.status === 'available' && (
+                          <div className="text-xs text-emerald-300 flex items-center gap-1">
+                            <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              {t('settingsModal.autoStandupModelAvailableMsg', {
+                                ms: checkState.latencyMs ?? 0,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                        {checkState.status === 'unavailable' && (
+                          <div className="text-xs text-rose-300 flex items-center gap-1 break-words">
+                            <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              {t('settingsModal.autoStandupModelUnavailableMsg', {
+                                reason: checkState.reason ?? '',
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {draft.aiFallbackModels.length < MAX_FALLBACK_MODELS && (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Select
+                      id="auto-standup-fallback-provider"
+                      value={fbToolKey}
+                      options={fallbackProviderOptions}
+                      onChange={handleSelectFallbackProvider}
+                      disabled={isSaving}
+                    />
+                    <Select
+                      id="auto-standup-fallback-model"
+                      value={fbModel}
+                      options={fallbackPickerModelOptions}
+                      onChange={setFbModel}
+                      disabled={isSaving || fallbackPickerModelOptions.length === 0}
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={isSaving || !canAddSelectedFallback}
+                      onClick={handleAddFallbackModel}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 rounded-lg text-xs font-medium text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{dict.settingsModal.autoStandupAddFallbackBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

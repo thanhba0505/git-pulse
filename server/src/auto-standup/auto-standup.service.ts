@@ -5,9 +5,10 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AutoStandupConfig, AutoStandupRun } from '@prisma/client';
+import { AutoStandupConfig, AutoStandupRun, Prisma } from '@prisma/client';
 import { parseStandupBullets } from '../ai/ai-provider.helpers';
 import { AiService } from '../ai/ai.service';
+import { VALID_AI_ENGINES, ValidAiEngine } from '../ai/dto/ai-connection.dto';
 import { redactTokens } from '../common/token-redactor.util';
 import { GitHubService, PrActivity } from '../github/github.service';
 import { parseParabolMeetingId } from '../parabol/parabol.helpers';
@@ -42,6 +43,12 @@ export interface AutoStandupReadiness {
 
 export type ReportPlatformType = 'PARABOL';
 
+export interface AutoStandupAiTarget {
+  engine: ValidAiEngine;
+  connectionId: string | null;
+  model: string;
+}
+
 export interface AutoStandupConfigView {
   id: string;
   name: string;
@@ -57,6 +64,12 @@ export interface AutoStandupConfigView {
   parabolMeetingName: string | null;
   parabolPromptId: string | null;
   shareImmediately: boolean;
+  includePersonal: boolean;
+  includedOrgs: string[];
+  aiEngine: ValidAiEngine | null;
+  aiConnectionId: string | null;
+  aiModel: string | null;
+  aiFallbackModels: AutoStandupAiTarget[];
   lastRunAt: Date | null;
   lastStatus: string | null;
 }
@@ -152,6 +165,17 @@ export class AutoStandupService {
     }
 
     const resolvedName = dto.name?.trim() || verifiedMeetingName?.trim() || 'Daily Standup';
+    const includedOrgs = Array.from(
+      new Set((dto.includedOrgs ?? []).map((o) => o.trim()).filter((o) => o.length > 0)),
+    );
+    const aiEngine = dto.aiEngine ?? null;
+    const aiConnectionId = aiEngine === 'GITHUB_MODELS' ? null : (dto.aiConnectionId ?? null);
+    const aiModel = dto.aiModel?.trim() || null;
+    const aiFallbackModels = this.normalizeFallbackModels(dto.aiFallbackModels, {
+      engine: aiEngine,
+      connectionId: aiConnectionId,
+      model: aiModel,
+    });
 
     return {
       name: resolvedName.slice(0, 100),
@@ -165,6 +189,12 @@ export class AutoStandupService {
       parabolMeetingName: verifiedMeetingName,
       parabolPromptId: verifiedPromptId,
       shareImmediately: dto.shareImmediately ?? false,
+      includePersonal: dto.includePersonal ?? true,
+      includedOrgs,
+      aiEngine,
+      aiConnectionId,
+      aiModel,
+      aiFallbackModels: aiFallbackModels as unknown as Prisma.InputJsonValue,
     };
   }
 
@@ -230,9 +260,8 @@ export class AutoStandupService {
       throw new NotFoundException('Không tìm thấy lịch Standup.');
     }
 
-    if (existing.cronJobId) {
-      await this.deleteGatewayCronJob(existing.cronJobId);
-    }
+    const jobKey = existing.cronJobKey ?? buildStandupCronJobKey(existing.id);
+    await this.deleteGatewayJobAndLegacy(existing.cronJobId, jobKey);
 
     await this.prisma.autoStandupConfig.delete({ where: { id: existing.id } });
     return this.getWorkspaceState(userId);
@@ -245,6 +274,8 @@ export class AutoStandupService {
     const cronSecret = process.env.CRON_SECRET?.trim();
     const isProduction = process.env.NODE_ENV === 'production';
     const jobKey = config.cronJobKey ?? buildStandupCronJobKey(config.id);
+
+    await this.cleanupLegacySharedCronJob();
 
     if (!cronSecret) {
       this.logger.warn(
@@ -343,6 +374,30 @@ export class AutoStandupService {
     return lastStatus;
   }
 
+  private async deleteGatewayJobAndLegacy(cronJobId: string | null, jobKey: string): Promise<void> {
+    if (cronJobId) {
+      await this.deleteGatewayCronJob(cronJobId);
+    }
+
+    try {
+      const jobs = await this.s2sService.call<Array<{ id: string; jobKey: string }>>(
+        'central-gateway',
+        '/cron/jobs',
+        { method: 'GET' },
+      );
+      if (!Array.isArray(jobs)) return;
+
+      const targets = jobs.filter(
+        (j) => j.jobKey === LEGACY_SHARED_CRON_JOB_KEY || (!cronJobId && j.jobKey === jobKey),
+      );
+      for (const target of targets) {
+        await this.deleteGatewayCronJob(target.id);
+      }
+    } catch {
+      // Best-effort lookup cleanup for legacy or unlinked jobs
+    }
+  }
+
   private async cleanupLegacySharedCronJob(): Promise<void> {
     try {
       const jobs = await this.s2sService.call<Array<{ id: string; jobKey: string }>>(
@@ -350,7 +405,8 @@ export class AutoStandupService {
         '/cron/jobs',
         { method: 'GET' },
       );
-      const legacy = jobs?.find((j) => j.jobKey === LEGACY_SHARED_CRON_JOB_KEY);
+      if (!Array.isArray(jobs)) return;
+      const legacy = jobs.find((j) => j.jobKey === LEGACY_SHARED_CRON_JOB_KEY);
       if (legacy) {
         await this.deleteGatewayCronJob(legacy.id);
       }
@@ -457,6 +513,11 @@ export class AutoStandupService {
       const activities = await this.githubService.fetchActivity(
         config.userId,
         dayStartUtc.toISOString(),
+        undefined,
+        {
+          includePersonal: config.includePersonal,
+          includedOrgs: config.includedOrgs,
+        },
       );
 
       const prsPayload = this.buildSummarizePrItems(activities);
@@ -509,37 +570,126 @@ export class AutoStandupService {
     }
   }
 
+  private async resolvePrimaryAiCandidate(config: AutoStandupConfig): Promise<AutoStandupAiTarget> {
+    const configuredEngine = this.parseValidAiEngine(config.aiEngine);
+    const configuredModel = config.aiModel?.trim() || null;
+
+    if (configuredEngine === 'GITHUB_MODELS') {
+      return {
+        engine: 'GITHUB_MODELS',
+        connectionId: null,
+        model: configuredModel ?? 'openai/gpt-4o-mini',
+      };
+    }
+
+    if (configuredEngine && config.aiConnectionId && configuredModel) {
+      return {
+        engine: configuredEngine,
+        connectionId: config.aiConnectionId,
+        model: configuredModel,
+      };
+    }
+
+    const resolved = await this.aiService.resolveActiveAiEngine(
+      config.userId,
+      configuredEngine ?? undefined,
+      config.aiConnectionId ?? undefined,
+    );
+    return {
+      engine: resolved.engine,
+      connectionId: resolved.connectionId,
+      model: configuredModel ?? resolved.model,
+    };
+  }
+
   private async generateAndSubmitStandup(
     config: AutoStandupConfig,
     parabolTarget: VerifiedParabolTarget,
     prsPayload: Array<{ repo: string; title: string; commits: string[] }>,
   ) {
-    const resolvedAi = await this.aiService.resolveActiveAiEngine(config.userId);
     const userSettings = await this.settingsService.getSettings(config.userId);
-    const aiResult = await this.aiService.summarize(
-      config.userId,
-      {
-        prs: prsPayload,
-        engine: resolvedAi.engine,
-        connectionId: resolvedAi.connectionId,
-        model: resolvedAi.model,
-        tone: 'STANDUP_BULLETS',
-        language: userSettings.language,
-        customPrompt: userSettings.customPrompt ?? undefined,
-      },
-      undefined,
-      { saveToHistory: true },
-    );
+    const fallbacks = this.normalizeFallbackModels(config.aiFallbackModels);
+    const candidates: AutoStandupAiTarget[] = [];
+    const seenKeys = new Set<string>();
 
-    const bullets =
-      aiResult.bullets && aiResult.bullets.length > 0
-        ? aiResult.bullets
-        : parseStandupBullets(aiResult.rawText || '');
+    const pushCandidate = (target: AutoStandupAiTarget) => {
+      const key = `${target.engine}:${target.connectionId ?? ''}:${target.model}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        candidates.push(target);
+      }
+    };
 
-    if (bullets.length === 0) {
-      throw new AutoStandupStageError(
-        'AI_EMPTY_SUMMARY',
-        'AI không tạo được nội dung gạch đầu dòng hợp lệ cho Standup.',
+    try {
+      const primary = await this.resolvePrimaryAiCandidate(config);
+      pushCandidate(primary);
+    } catch (primaryResolveErr) {
+      if (fallbacks.length === 0) {
+        throw primaryResolveErr;
+      }
+      this.logger.warn(
+        `Primary AI resolution failed for config=${config.id}; trying ${fallbacks.length} fallback(s).`,
+      );
+    }
+
+    for (const fb of fallbacks) {
+      pushCandidate(fb);
+    }
+
+    let aiResult: Awaited<ReturnType<AiService['summarize']>> | null = null;
+    let bullets: string[] = [];
+    let lastError: unknown = null;
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      try {
+        const attempt = await this.aiService.summarize(
+          config.userId,
+          {
+            prs: prsPayload,
+            engine: candidate.engine,
+            connectionId: candidate.connectionId ?? undefined,
+            model: candidate.model,
+            tone: 'STANDUP_BULLETS',
+            language: userSettings.language,
+            customPrompt: userSettings.customPrompt ?? undefined,
+          },
+          undefined,
+          { saveToHistory: true },
+        );
+
+        const extracted =
+          attempt.bullets && attempt.bullets.length > 0
+            ? attempt.bullets
+            : parseStandupBullets(attempt.rawText || '');
+
+        if (extracted.length === 0) {
+          throw new AutoStandupStageError(
+            'AI_EMPTY_SUMMARY',
+            'AI không tạo được nội dung gạch đầu dòng hợp lệ cho Standup.',
+          );
+        }
+
+        aiResult = attempt;
+        bullets = extracted;
+        break;
+      } catch (err) {
+        lastError = err;
+        const safeErr = redactTokens(err instanceof Error ? err.message : String(err));
+        const hasMore = i + 1 < candidates.length;
+        this.logger.warn(
+          `AI attempt ${i + 1}/${candidates.length} failed (${candidate.engine}/${candidate.model}) for config=${config.id}: ${safeErr}${hasMore ? ' — switching to next fallback.' : ''}`,
+        );
+      }
+    }
+
+    if (!aiResult || bullets.length === 0) {
+      throw (
+        lastError ??
+        new AutoStandupStageError(
+          'AI_EMPTY_SUMMARY',
+          'AI không tạo được nội dung gạch đầu dòng hợp lệ cho Standup.',
+        )
       );
     }
 
@@ -797,6 +947,46 @@ export class AutoStandupService {
     };
   }
 
+  private parseValidAiEngine(raw: unknown): ValidAiEngine | null {
+    if (typeof raw !== 'string') return null;
+    return (VALID_AI_ENGINES as readonly string[]).includes(raw) ? (raw as ValidAiEngine) : null;
+  }
+
+  private normalizeFallbackModels(
+    raw: unknown,
+    primary?: { engine: ValidAiEngine | null; connectionId: string | null; model: string | null },
+  ): AutoStandupAiTarget[] {
+    if (!Array.isArray(raw)) return [];
+    const results: AutoStandupAiTarget[] = [];
+    const seen = new Set<string>();
+    if (primary?.engine && primary.model) {
+      seen.add(`${primary.engine}:${primary.connectionId ?? ''}:${primary.model}`);
+    }
+
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const engine = this.parseValidAiEngine(obj.engine);
+      const model = typeof obj.model === 'string' ? obj.model.trim().slice(0, 120) : '';
+      if (!engine || !model) continue;
+      const connectionId =
+        engine === 'GITHUB_MODELS'
+          ? null
+          : typeof obj.connectionId === 'string' && obj.connectionId.trim()
+            ? obj.connectionId.trim()
+            : null;
+      if (engine !== 'GITHUB_MODELS' && !connectionId) continue;
+
+      const key = `${engine}:${connectionId ?? ''}:${model}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ engine, connectionId, model });
+      if (results.length >= 5) break;
+    }
+
+    return results;
+  }
+
   private toConfigView(raw: AutoStandupConfig): AutoStandupConfigView {
     return {
       id: raw.id,
@@ -813,6 +1003,12 @@ export class AutoStandupService {
       parabolMeetingName: raw.parabolMeetingName,
       parabolPromptId: raw.parabolPromptId,
       shareImmediately: raw.shareImmediately,
+      includePersonal: raw.includePersonal,
+      includedOrgs: raw.includedOrgs ?? [],
+      aiEngine: this.parseValidAiEngine(raw.aiEngine),
+      aiConnectionId: raw.aiConnectionId,
+      aiModel: raw.aiModel,
+      aiFallbackModels: this.normalizeFallbackModels(raw.aiFallbackModels),
       lastRunAt: raw.lastRunAt,
       lastStatus: raw.lastStatus,
     };

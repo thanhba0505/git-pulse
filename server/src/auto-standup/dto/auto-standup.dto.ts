@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -13,7 +14,25 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { VALID_AI_ENGINES, ValidAiEngine } from '../../ai/dto/ai-connection.dto';
+
+export class AutoStandupAiFallbackDto {
+  @ApiProperty({ enum: VALID_AI_ENGINES, example: 'GOOGLE_GEMINI' })
+  @IsIn(VALID_AI_ENGINES)
+  engine!: ValidAiEngine;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  connectionId?: string | null;
+
+  @ApiProperty({ example: 'gemini-2.5-flash' })
+  @IsString()
+  @MaxLength(120)
+  model!: string;
+}
 
 export class UpsertAutoStandupJobDto {
   @ApiPropertyOptional({ example: 'Team Frontend Standup', maxLength: 100 })
@@ -82,4 +101,45 @@ export class UpsertAutoStandupJobDto {
   @IsOptional()
   @IsBoolean()
   shareImmediately?: boolean;
+
+  @ApiPropertyOptional({ example: true, description: 'Include personal repositories' })
+  @IsOptional()
+  @IsBoolean()
+  includePersonal?: boolean;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['nanocohub'],
+    description: 'Target GitHub organizations (empty = all accessible orgs)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  includedOrgs?: string[];
+
+  @ApiPropertyOptional({ enum: VALID_AI_ENGINES, nullable: true })
+  @IsOptional()
+  @IsIn(VALID_AI_ENGINES)
+  aiEngine?: ValidAiEngine | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  aiConnectionId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'llama-3.3-70b-versatile' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  aiModel?: string | null;
+
+  @ApiPropertyOptional({ type: [AutoStandupAiFallbackDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => AutoStandupAiFallbackDto)
+  aiFallbackModels?: AutoStandupAiFallbackDto[];
 }
