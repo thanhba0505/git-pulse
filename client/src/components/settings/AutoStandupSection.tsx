@@ -233,6 +233,55 @@ export function AutoStandupSection({
     !meetings.some((m) => m.id === config.parabolMeetingId),
   );
 
+  const selectedMeeting = useMemo(
+    () =>
+      config.parabolMeetingId
+        ? (meetings.find((m) => m.id === config.parabolMeetingId) ?? null)
+        : null,
+    [meetings, config.parabolMeetingId],
+  );
+
+  const meetingPrompts = useMemo(() => selectedMeeting?.prompts ?? [], [selectedMeeting]);
+
+  const isSelectedPromptMissing = Boolean(
+    meetingsLoaded &&
+    isAccountUsable &&
+    selectedMeeting &&
+    config.parabolPromptId &&
+    !meetingPrompts.some((p) => p.id === config.parabolPromptId),
+  );
+
+  const effectivePromptId = config.parabolPromptId || meetingPrompts[0]?.id || '';
+
+  const promptOptions = useMemo<SelectOption<string>[]>(() => {
+    const opts: SelectOption<string>[] = meetingPrompts.map((p) => ({
+      value: p.id,
+      label: p.question,
+      description: p.description || undefined,
+    }));
+
+    if (
+      config.parabolPromptId &&
+      meetingsLoaded &&
+      selectedMeeting &&
+      !meetingPrompts.some((p) => p.id === config.parabolPromptId)
+    ) {
+      opts.unshift({
+        value: config.parabolPromptId,
+        label: config.parabolPromptId,
+        badge: dict.settingsModal.autoStandupStatusFailed,
+        badgeTone: 'rose',
+      });
+    }
+    return opts;
+  }, [
+    meetingPrompts,
+    config.parabolPromptId,
+    meetingsLoaded,
+    selectedMeeting,
+    dict.settingsModal.autoStandupStatusFailed,
+  ]);
+
   const toggleWeekday = (day: number) => {
     setConfig((prev) => {
       const exists = prev.weekdays.includes(day);
@@ -259,12 +308,25 @@ export function AutoStandupSection({
 
   const handleSelectMeeting = (meetingId: string) => {
     const selected = meetings.find((m) => m.id === meetingId);
+    setConfig((prev) => {
+      const preservedPrompt =
+        prev.parabolPromptId && selected?.prompts.some((p) => p.id === prev.parabolPromptId)
+          ? prev.parabolPromptId
+          : (selected?.prompts[0]?.id ?? null);
+      return {
+        ...prev,
+        parabolConnectionId: effectiveConnectionId || prev.parabolConnectionId,
+        parabolMeetingId: meetingId,
+        parabolMeetingName: selected?.name ?? prev.parabolMeetingName,
+        parabolPromptId: preservedPrompt,
+      };
+    });
+  };
+
+  const handleSelectPrompt = (promptId: string) => {
     setConfig((prev) => ({
       ...prev,
-      parabolConnectionId: effectiveConnectionId || prev.parabolConnectionId,
-      parabolMeetingId: meetingId,
-      parabolMeetingName: selected?.name ?? prev.parabolMeetingName,
-      parabolPromptId: selected?.prompts[0]?.id ?? null,
+      parabolPromptId: promptId || null,
     }));
   };
 
@@ -281,7 +343,7 @@ export function AutoStandupSection({
         parabolConnectionId: effectiveConnectionId || null,
         parabolMeetingId: config.parabolMeetingId,
         parabolMeetingName: config.parabolMeetingName,
-        parabolPromptId: config.parabolPromptId,
+        parabolPromptId: effectivePromptId || config.parabolPromptId || null,
         shareImmediately: config.shareImmediately,
       });
       setConfig(saved.config);
@@ -590,6 +652,42 @@ export function AutoStandupSection({
             </div>
           )}
         </div>
+
+        {/* Target Parabol Prompt */}
+        {config.parabolMeetingId && (
+          <div className="space-y-2">
+            <Select
+              id="auto-standup-parabol-prompt"
+              label={dict.settingsModal.autoStandupPromptLabel}
+              value={effectivePromptId}
+              options={promptOptions}
+              onChange={handleSelectPrompt}
+              disabled={
+                !isAccountUsable || isLoadingMeetings || promptOptions.length === 0 || isBusy
+              }
+              placeholder={dict.settingsModal.autoStandupPromptPlaceholder}
+            />
+
+            {meetingsLoaded &&
+              isAccountUsable &&
+              selectedMeeting &&
+              meetingPrompts.length === 0 && (
+                <p className="text-xs text-amber-300 leading-relaxed">
+                  {dict.settingsModal.autoStandupNoPrompts}
+                </p>
+              )}
+
+            {isSelectedPromptMissing && (
+              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 leading-relaxed">
+                <AlertTriangle
+                  className="w-4 h-4 text-rose-400 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>{dict.settingsModal.autoStandupPromptMissingWarning}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Delivery Mode */}
         <div className="space-y-1.5">
