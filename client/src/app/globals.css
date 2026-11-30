@@ -477,6 +477,7 @@ html[data-gp-motion='paused'] .gp-showcase-tilt:hover {
    ======================================================== */
 
 dialog.gp-top-dialog {
+  overflow: visible;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
   transition-duration: 180ms;
@@ -536,6 +537,7 @@ dialog.gp-top-dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 dialog.gp-top-dialog:modal {
+  overflow: visible;
   overscroll-behavior: contain;
 }
 

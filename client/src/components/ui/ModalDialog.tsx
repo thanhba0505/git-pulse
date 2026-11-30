@@ -190,12 +190,12 @@ export function ModalDialog({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
     if (!dismissible) return;
-    pressedOutsideRef.current = isPointerOutside(e);
+    pressedOutsideRef.current = e.target === dialogRef.current && isPointerOutside(e);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDialogElement>) => {
     if (!dismissible) return;
-    if (pressedOutsideRef.current && isPointerOutside(e)) {
+    if (pressedOutsideRef.current && e.target === dialogRef.current && isPointerOutside(e)) {
       onClose();
     }
     pressedOutsideRef.current = false;
