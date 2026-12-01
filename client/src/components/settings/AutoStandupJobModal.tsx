@@ -35,6 +35,7 @@ import {
   RefreshCw,
   Save,
   Sparkles,
+  User,
   X,
 } from 'lucide-react';
 
@@ -905,78 +906,98 @@ export function AutoStandupJobModal({
             </div>
           </div>
 
-          {/* GitHub Scope (Personal + Organizations / Companies) */}
-          <div className="rounded-xl bg-[#152033]/75 border border-slate-700/80 p-3.5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-              <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-              <span>{dict.settingsModal.autoStandupScopeSection}</span>
-            </div>
-
-            <ToggleSwitchRow
-              id="auto-standup-include-personal"
-              label={
-                activeGitAccount
-                  ? `${dict.settingsModal.autoStandupPersonalScopeLabel} (@${activeGitAccount.gitUsername})`
-                  : dict.settingsModal.autoStandupPersonalScopeLabel
-              }
-              checked={draft.includePersonal}
-              disabled={isSaving}
-              onChange={(includePersonal) => setDraft((prev) => ({ ...prev, includePersonal }))}
-              className="rounded-lg bg-[#1B273B]/80 border border-slate-700/75"
-            />
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-300">
-                  {dict.settingsModal.autoStandupOrgsScopeLabel}
-                </span>
-                {draft.includedOrgs.length === 0 && (
-                  <span className="text-xs text-sky-300 font-medium">
-                    {dict.settingsModal.autoStandupOrgsAllBadge}
-                  </span>
-                )}
+          {/* GitHub Scope (Personal + Organizations / Companies as unified chips) */}
+          <div className="rounded-xl bg-[#152033]/75 border border-slate-700/80 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                <span>{dict.settingsModal.autoStandupScopeSection}</span>
               </div>
-
-              {availableOrgs.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  {dict.settingsModal.autoStandupNoOrgsDetected}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {availableOrgs.map((org) => {
-                    const selected = draft.includedOrgs.includes(org.login);
-                    return (
-                      <button
-                        key={org.login}
-                        type="button"
-                        aria-pressed={selected}
-                        disabled={isSaving}
-                        onClick={() => toggleOrg(org.login)}
-                        className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                          selected
-                            ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
-                            : 'bg-[#1B273B]/75 text-slate-300 border-slate-600/75 hover:border-slate-500'
-                        }`}
-                      >
-                        {org.avatarUrl && (
-                          <img
-                            src={org.avatarUrl}
-                            alt=""
-                            className="w-4 h-4 rounded-sm object-cover shrink-0"
-                          />
-                        )}
-                        <span>{org.login}</span>
-                        {selected && <Check className="w-3 h-3 text-sky-300" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                </div>
+              {draft.includedOrgs.length === 0 && (
+                <span className="text-xs text-sky-300 font-medium">
+                  {dict.settingsModal.autoStandupOrgsAllBadge}
+                </span>
               )}
-
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {dict.settingsModal.autoStandupOrgsAllHint}
-              </p>
             </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                aria-pressed={draft.includePersonal}
+                disabled={isSaving}
+                onClick={() =>
+                  setDraft((prev) => ({ ...prev, includePersonal: !prev.includePersonal }))
+                }
+                className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+                  draft.includePersonal
+                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                    : 'bg-[#1B273B]/75 text-slate-300 border-slate-600/75 hover:border-slate-500'
+                }`}
+              >
+                {activeGitAccount?.gitAvatar || workspaces?.personal.avatarUrl ? (
+                  <img
+                    src={activeGitAccount?.gitAvatar || workspaces?.personal.avatarUrl || ''}
+                    alt=""
+                    className="w-4 h-4 rounded-sm object-cover shrink-0"
+                  />
+                ) : (
+                  <User className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {activeGitAccount
+                    ? `${dict.settingsModal.autoStandupPersonalScopeLabel} (@${activeGitAccount.gitUsername})`
+                    : dict.settingsModal.autoStandupPersonalScopeLabel}
+                </span>
+                {draft.includePersonal && (
+                  <Check className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              {availableOrgs.map((org) => {
+                const selected = draft.includedOrgs.includes(org.login);
+                return (
+                  <button
+                    key={org.login}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={isSaving}
+                    onClick={() => toggleOrg(org.login)}
+                    className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+                      selected
+                        ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                        : 'bg-[#1B273B]/75 text-slate-300 border-slate-600/75 hover:border-slate-500'
+                    }`}
+                  >
+                    {org.avatarUrl ? (
+                      <img
+                        src={org.avatarUrl}
+                        alt=""
+                        className="w-4 h-4 rounded-sm object-cover shrink-0"
+                      />
+                    ) : (
+                      <Building2
+                        className="w-3.5 h-3.5 text-indigo-400 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{org.login}</span>
+                    {selected && (
+                      <Check className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {availableOrgs.length === 0 && (
+              <p className="text-xs text-slate-400">
+                {dict.settingsModal.autoStandupNoOrgsDetected}
+              </p>
+            )}
+
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {dict.settingsModal.autoStandupOrgsAllHint}
+            </p>
           </div>
 
           {/* AI Provider, Primary Model, Availability Check & Fallback Models */}

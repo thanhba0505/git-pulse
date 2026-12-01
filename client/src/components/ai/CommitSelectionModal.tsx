@@ -2,8 +2,9 @@
 
 import React, { useMemo } from 'react';
 import { ModalDialog } from '../ui/ModalDialog';
+import { CommitScopeChip, CommitScopeChips } from './CommitScopeChips';
 import { useTranslation } from '../../i18n';
-import { Building2, GitCommit, User, X } from 'lucide-react';
+import { GitCommit, X } from 'lucide-react';
 
 export interface SelectableCommit {
   id: string;
@@ -25,10 +26,8 @@ interface CommitSelectionModalProps {
   onToggleCommit: (commitId: string) => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
-  includePersonal: boolean;
-  onTogglePersonal: (checked: boolean) => void;
-  includeOrg: boolean;
-  onToggleOrg: (checked: boolean) => void;
+  scopeChips: readonly CommitScopeChip[];
+  onToggleScope: (chip: CommitScopeChip) => void;
 }
 
 interface GroupedCommitGroup {
@@ -50,10 +49,8 @@ export function CommitSelectionModal({
   onToggleCommit,
   onSelectAll,
   onDeselectAll,
-  includePersonal,
-  onTogglePersonal,
-  includeOrg,
-  onToggleOrg,
+  scopeChips,
+  onToggleScope,
 }: CommitSelectionModalProps) {
   const { dict, t } = useTranslation();
 
@@ -78,15 +75,6 @@ export function CommitSelectionModal({
     }
     return Array.from(map.values());
   }, [commits]);
-
-  const personalCount = useMemo(
-    () => commits.filter((c) => c.ownerType === 'personal').length,
-    [commits],
-  );
-  const orgCount = useMemo(
-    () => commits.filter((c) => c.ownerType === 'organization').length,
-    [commits],
-  );
 
   const selectedCount = selectedCommitIds.size;
   const totalCount = commits.length;
@@ -132,34 +120,10 @@ export function CommitSelectionModal({
 
       {/* Main Content */}
       <div className="p-6 space-y-4 overflow-y-auto gp-scroll-area max-h-[70vh]">
-        {/* Top Filter Bar: Personal / Org checkboxes + Quick toggles */}
+        {/* Top Filter Bar: Per-workspace Scope chips + Quick toggles */}
         <div className="p-3.5 rounded-xl bg-[#152033] border border-slate-700/80 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-5">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-200 hover:text-white select-none">
-                <input
-                  type="checkbox"
-                  checked={includePersonal}
-                  onChange={(e) => onTogglePersonal(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-600 text-sky-500 focus:ring-sky-400 bg-[#0f172a] cursor-pointer"
-                />
-                <User className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-                <span>{dict.scanner.personalSpace}</span>
-                <span className="font-mono text-slate-400 tabular-nums">({personalCount})</span>
-              </label>
-
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-200 hover:text-white select-none">
-                <input
-                  type="checkbox"
-                  checked={includeOrg}
-                  onChange={(e) => onToggleOrg(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-600 text-sky-500 focus:ring-sky-400 bg-[#0f172a] cursor-pointer"
-                />
-                <Building2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
-                <span>{dict.scanner.orgSpace}</span>
-                <span className="font-mono text-slate-400 tabular-nums">({orgCount})</span>
-              </label>
-            </div>
+            <CommitScopeChips chips={scopeChips} onToggle={onToggleScope} />
 
             <div className="flex items-center gap-2 text-xs">
               <button
