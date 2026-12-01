@@ -93,6 +93,7 @@ const ReportPlatformConnectModal = dynamic(
   { ssr: false },
 );
 import type { SelectableCommit } from '../components/ai/CommitSelectionModal';
+import type { CommitScopeChip } from '../components/ai/CommitScopeChips';
 
 export default function HomePage() {
   const { locale, setLocale, dict, t } = useTranslation();
@@ -168,7 +169,7 @@ export default function HomePage() {
   });
   const availabilityCheckIdRef = useRef(0);
 
-  // Persistent Commit Filter state (Personal / Organization)
+  // Persistent Commit Filter state (Personal + per-Organization exclusions)
   const [includePersonalCommits, setIncludePersonalCommits] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -179,11 +180,31 @@ export default function HomePage() {
     }
   });
 
-  const [includeOrgCommits, setIncludeOrgCommits] = useState<boolean>(() => {
+  const [excludedOrgCommits, setExcludedOrgCommits] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const saved = localStorage.getItem('gitpulse:commit_filter:excluded_orgs');
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.toLowerCase());
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [includeLegacyOrgDefault] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
-      const val = localStorage.getItem('gitpulse:commit_filter:org');
-      return val !== null ? val === 'true' : true;
+      const hasNew = localStorage.getItem('gitpulse:commit_filter:excluded_orgs') !== null;
+      if (hasNew) return true;
+      const legacy = localStorage.getItem('gitpulse:commit_filter:org');
+      return legacy !== null ? legacy === 'true' : true;
     } catch {
       return true;
     }
@@ -216,6 +237,82 @@ export default function HomePage() {
     return list;
   }, [activities]);
 
+  const commitScopeChips = useMemo<CommitScopeChip[]>(() => {
+    const orgAvatarMap = new Map<string, string | null>();
+    for (const org of workspaces?.organizations ?? []) {
+      orgAvatarMap.set(org.login.toLowerCase(), org.avatarUrl);
+    }
+    for (const act of activities) {
+      if (act.ownerType === 'organization' && act.ownerAvatar) {
+        const key = act.owner.toLowerCase();
+        if (!orgAvatarMap.has(key)) orgAvatarMap.set(key, act.ownerAvatar);
+      }
+    }
+
+    const activeAccount =
+      gitStatus.accounts?.find((a) => a.isActive) ?? gitStatus.accounts?.[0] ?? null;
+    const personalAvatar = workspaces?.personal.avatarUrl ?? activeAccount?.gitAvatar ?? null;
+    const personalUsername = workspaces?.personal.login ?? activeAccount?.gitUsername;
+
+    let personalTotal = 0;
+    let personalSelected = 0;
+    const orgMap = new Map<string, { owner: string; total: number; selected: number }>();
+
+    for (const c of allSelectableCommits) {
+      const isSelected = selectedCommitIds.has(c.id);
+      if (c.ownerType === 'personal') {
+        personalTotal += 1;
+        if (isSelected) personalSelected += 1;
+      } else {
+        const key = c.owner.toLowerCase();
+        let entry = orgMap.get(key);
+        if (!entry) {
+          entry = { owner: c.owner, total: 0, selected: 0 };
+          orgMap.set(key, entry);
+        }
+        entry.total += 1;
+        if (isSelected) entry.selected += 1;
+      }
+    }
+
+    const chips: CommitScopeChip[] = [];
+    if (personalTotal > 0) {
+      chips.push({
+        key: 'personal',
+        ownerType: 'personal',
+        owner: 'personal',
+        label: personalUsername
+          ? `${dict.scanner.personalSpace} (@${personalUsername})`
+          : dict.scanner.personalSpace,
+        avatarUrl: personalAvatar,
+        totalCount: personalTotal,
+        selectedCount: personalSelected,
+      });
+    }
+
+    const sortedOrgs = Array.from(orgMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [key, entry] of sortedOrgs) {
+      chips.push({
+        key: `org:${key}`,
+        ownerType: 'organization',
+        owner: entry.owner,
+        label: entry.owner,
+        avatarUrl: orgAvatarMap.get(key) ?? null,
+        totalCount: entry.total,
+        selectedCount: entry.selected,
+      });
+    }
+
+    return chips;
+  }, [
+    allSelectableCommits,
+    selectedCommitIds,
+    workspaces,
+    activities,
+    gitStatus.accounts,
+    dict.scanner.personalSpace,
+  ]);
+
   const selectedCommitCount = selectedCommitIds.size;
 
   const selectedPrCount = useMemo(() => {
@@ -232,10 +329,13 @@ export default function HomePage() {
       setActivities(nextActivities);
       setRepoFilter('ALL');
 
+      const excludedSet = new Set(excludedOrgCommits.map((o) => o.toLowerCase()));
       const initialSelected = new Set<string>();
       for (const act of nextActivities) {
         const isPersonal = act.ownerType === 'personal';
-        const shouldSelect = isPersonal ? includePersonalCommits : includeOrgCommits;
+        const shouldSelect = isPersonal
+          ? includePersonalCommits
+          : includeLegacyOrgDefault && !excludedSet.has(act.owner.toLowerCase());
         if (shouldSelect) {
           const prKey = getPrKey(act);
           act.commits.forEach((msg, idx) => {
@@ -247,44 +347,53 @@ export default function HomePage() {
       }
       setSelectedCommitIds(initialSelected);
     },
-    [includePersonalCommits, includeOrgCommits],
+    [includePersonalCommits, excludedOrgCommits, includeLegacyOrgDefault],
   );
 
-  const handleTogglePersonalCommits = useCallback(
-    (checked: boolean) => {
-      setIncludePersonalCommits(checked);
-      try {
-        localStorage.setItem('gitpulse:commit_filter:personal', String(checked));
-      } catch {
-        // ignore
-      }
-      setSelectedCommitIds((prev) => {
-        const next = new Set(prev);
-        for (const c of allSelectableCommits) {
-          if (c.ownerType === 'personal') {
-            if (checked) next.add(c.id);
-            else next.delete(c.id);
-          }
+  const handleToggleCommitScope = useCallback(
+    (chip: CommitScopeChip) => {
+      setAiError(null);
+      const nextChecked = chip.selectedCount === 0;
+
+      if (chip.ownerType === 'personal') {
+        setIncludePersonalCommits(nextChecked);
+        try {
+          localStorage.setItem('gitpulse:commit_filter:personal', String(nextChecked));
+        } catch {
+          // ignore
         }
-        return next;
-      });
-    },
-    [allSelectableCommits],
-  );
-
-  const handleToggleOrgCommits = useCallback(
-    (checked: boolean) => {
-      setIncludeOrgCommits(checked);
-      try {
-        localStorage.setItem('gitpulse:commit_filter:org', String(checked));
-      } catch {
-        // ignore
+        setSelectedCommitIds((prev) => {
+          const next = new Set(prev);
+          for (const c of allSelectableCommits) {
+            if (c.ownerType === 'personal') {
+              if (nextChecked) next.add(c.id);
+              else next.delete(c.id);
+            }
+          }
+          return next;
+        });
+        return;
       }
+
+      const targetOwner = chip.owner.toLowerCase();
+      setExcludedOrgCommits((prev) => {
+        const set = new Set(prev.map((o) => o.toLowerCase()));
+        if (nextChecked) set.delete(targetOwner);
+        else set.add(targetOwner);
+        const updated = Array.from(set);
+        try {
+          localStorage.setItem('gitpulse:commit_filter:excluded_orgs', JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+
       setSelectedCommitIds((prev) => {
         const next = new Set(prev);
         for (const c of allSelectableCommits) {
-          if (c.ownerType === 'organization') {
-            if (checked) next.add(c.id);
+          if (c.ownerType === 'organization' && c.owner.toLowerCase() === targetOwner) {
+            if (nextChecked) next.add(c.id);
             else next.delete(c.id);
           }
         }
@@ -305,10 +414,20 @@ export default function HomePage() {
   }, []);
 
   const handleSelectAllCommits = useCallback(() => {
+    setAiError(null);
+    setIncludePersonalCommits(true);
+    setExcludedOrgCommits([]);
+    try {
+      localStorage.setItem('gitpulse:commit_filter:personal', 'true');
+      localStorage.setItem('gitpulse:commit_filter:excluded_orgs', '[]');
+    } catch {
+      // ignore
+    }
     setSelectedCommitIds(new Set(allSelectableCommits.map((c) => c.id)));
   }, [allSelectableCommits]);
 
   const handleDeselectAllCommits = useCallback(() => {
+    setAiError(null);
     setSelectedCommitIds(new Set());
   }, []);
 
@@ -1304,6 +1423,8 @@ export default function HomePage() {
                       selectedCommitCount={selectedCommitCount}
                       totalCommitCount={allSelectableCommits.length}
                       onOpenCommitSelector={() => setIsCommitModalOpen(true)}
+                      commitScopeChips={commitScopeChips}
+                      onToggleCommitScope={handleToggleCommitScope}
                     />
 
                     <StandupOutputDock
@@ -1419,10 +1540,8 @@ export default function HomePage() {
             onToggleCommit={handleToggleCommit}
             onSelectAll={handleSelectAllCommits}
             onDeselectAll={handleDeselectAllCommits}
-            includePersonal={includePersonalCommits}
-            onTogglePersonal={handleTogglePersonalCommits}
-            includeOrg={includeOrgCommits}
-            onToggleOrg={handleToggleOrgCommits}
+            scopeChips={commitScopeChips}
+            onToggleScope={handleToggleCommitScope}
           />
 
           {gitStatus.connected && (

@@ -580,10 +580,11 @@ export const en: TranslationDictionary = {
     autoStandupDeleteError: 'Failed to delete standup schedule.',
     autoStandupEditorCreateTitle: 'New Standup Schedule',
     autoStandupEditorEditTitle: 'Edit Standup Schedule',
-    autoStandupScopeSection: 'GitHub Scope (Organizations / Companies)',
-    autoStandupPersonalScopeLabel: 'Personal repositories',
+    autoStandupScopeSection: 'GitHub Scope',
+    autoStandupPersonalScopeLabel: 'Personal',
     autoStandupOrgsScopeLabel: 'Organizations / Companies',
-    autoStandupOrgsAllHint: 'Leave unchecked to include all accessible organizations.',
+    autoStandupOrgsAllHint:
+      'Leave Personal and organizations unchecked to include all accessible organizations.',
     autoStandupOrgsAllBadge: 'All organizations',
     autoStandupAiSection: 'AI Provider & Model',
     autoStandupAiProviderLabel: 'AI Provider',
@@ -645,7 +646,7 @@ export const en: TranslationDictionary = {
     selectAll: 'Select all',
     clearAll: 'Clear all',
     filterSavedNote:
-      'Personal & Organization filters are automatically saved for future summaries.',
+      'Workspace filters (Personal / Organizations) are automatically saved for future summaries.',
     noCommits: 'No commits found in current activities.',
     selectedSummary: '{selected} of {total} commit(s) selected',
     commitsSelected: 'commit(s) selected',

@@ -6,6 +6,7 @@ import { formatExpiration } from '../../lib/activity-utils';
 import { useTranslation } from '../../i18n';
 import { Select, SelectOption } from '../ui/Select';
 import { ShowcaseCard } from '../ui/ShowcaseCard';
+import { CommitScopeChip, CommitScopeChips } from './CommitScopeChips';
 import {
   AlertCircle,
   CheckCircle2,
@@ -45,6 +46,8 @@ interface CockpitAiConsoleProps {
   selectedCommitCount: number;
   totalCommitCount?: number;
   onOpenCommitSelector?: () => void;
+  commitScopeChips?: readonly CommitScopeChip[];
+  onToggleCommitScope?: (chip: CommitScopeChip) => void;
 }
 
 export function CockpitAiConsole({
@@ -70,6 +73,8 @@ export function CockpitAiConsole({
   selectedCommitCount,
   totalCommitCount = 0,
   onOpenCommitSelector,
+  commitScopeChips,
+  onToggleCommitScope,
 }: CockpitAiConsoleProps) {
   const { dict, t, locale } = useTranslation();
 
@@ -343,30 +348,42 @@ export function CockpitAiConsole({
           </div>
         )}
 
-        {/* Selected Commits Trigger Row */}
+        {/* Selected Commits & Inline Workspace Scope Filter */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#152033]/80 border border-slate-700/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <GitCommit className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-              <span className="text-xs text-slate-300 font-mono font-medium truncate tabular-nums">
-                {totalCommitCount > 0
-                  ? t('aiConsole.selectedCommitsRatio', {
-                      selected: selectedCommitCount,
-                      total: totalCommitCount,
-                    })
-                  : t('aiConsole.selectedCommitsLabel', { count: selectedCommitCount })}
-              </span>
+          <div className="px-3 py-2.5 rounded-lg bg-[#152033]/80 border border-slate-700/80 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <GitCommit className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                <span className="text-xs text-slate-300 font-mono font-medium truncate tabular-nums">
+                  {totalCommitCount > 0
+                    ? t('aiConsole.selectedCommitsRatio', {
+                        selected: selectedCommitCount,
+                        total: totalCommitCount,
+                      })
+                    : t('aiConsole.selectedCommitsLabel', { count: selectedCommitCount })}
+                </span>
+              </div>
+              {onOpenCommitSelector && (
+                <button
+                  type="button"
+                  onClick={onOpenCommitSelector}
+                  disabled={isGenerating || totalCommitCount === 0}
+                  className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold text-sky-300 hover:text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                >
+                  <span>{dict.aiConsole.viewCommitsBtn}</span>
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
-            {onOpenCommitSelector && (
-              <button
-                type="button"
-                onClick={onOpenCommitSelector}
-                disabled={isGenerating || totalCommitCount === 0}
-                className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold text-sky-300 hover:text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-              >
-                <span>{dict.aiConsole.viewCommitsBtn}</span>
-                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+
+            {commitScopeChips && commitScopeChips.length > 0 && onToggleCommitScope && (
+              <div className="pt-2 border-t border-slate-700/60">
+                <CommitScopeChips
+                  chips={commitScopeChips}
+                  onToggle={onToggleCommitScope}
+                  disabled={isGenerating}
+                />
+              </div>
             )}
           </div>
 
