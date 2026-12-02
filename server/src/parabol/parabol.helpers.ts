@@ -278,3 +278,11 @@ export function classifyParabolError(
     revokeToken: false,
   };
 }
+
+/** Returns true when Parabol rejected a meeting operation because the viewer has not joined yet. */
+export function isParabolNotMeetingMemberError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return error.message.toLowerCase().includes('viewer is not meeting member');
+}

@@ -141,6 +141,12 @@ interface ShareResponsesMutationData {
   };
 }
 
+interface JoinMeetingMutationData {
+  joinMeeting: {
+    meetingId: string;
+  };
+}
+
 const VIEWER_PROFILE_QUERY = `query ViewerProfile {
   viewer {
     id
@@ -238,6 +244,12 @@ const SHARE_TEAM_PROMPT_RESPONSES_MUTATION = `mutation ShareTeamPromptResponses(
       id
       sharedAt
     }
+  }
+}`;
+
+const JOIN_MEETING_MUTATION = `mutation JoinMeeting($meetingId: ID!) {
+  joinMeeting(meetingId: $meetingId) {
+    meetingId
   }
 }`;
 
@@ -485,6 +497,16 @@ export class ParabolClient {
       meetingId: data.shareTeamPromptResponses.meeting.id,
       sharedCount: responses.length,
       sharedAt: latestSharedAt,
+    };
+  }
+
+  /** Idempotently registers the authenticated team member as a participant in a Parabol meeting. */
+  async joinMeeting(token: string, meetingId: string): Promise<{ meetingId: string }> {
+    const data = await this.executeGraphql<JoinMeetingMutationData>(token, JOIN_MEETING_MUTATION, {
+      meetingId,
+    });
+    return {
+      meetingId: data.joinMeeting.meetingId,
     };
   }
 }
