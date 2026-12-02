@@ -28,6 +28,7 @@ describe('ParabolService', () => {
     fetchStandupMeetingById: jest.Mock;
     upsertTeamPromptResponse: jest.Mock;
     shareTeamPromptResponses: jest.Mock;
+    joinMeeting: jest.Mock;
   };
 
   let service: ParabolService;
@@ -53,6 +54,7 @@ describe('ParabolService', () => {
       fetchStandupMeetingById: jest.fn(),
       upsertTeamPromptResponse: jest.fn(),
       shareTeamPromptResponses: jest.fn(),
+      joinMeeting: jest.fn(),
     };
 
     service = new ParabolService(
@@ -212,6 +214,55 @@ describe('ParabolService', () => {
       where: { id: 'conn-1' },
       data: { status: 'REVOKED' },
     });
+    expect(mockClient.joinMeeting).not.toHaveBeenCalled();
+  });
+
+  it('auto-joins Parabol meeting and retries submitStandup when viewer is not yet a meeting member', async () => {
+    const encrypted = cryptoService.encrypt(rawPat, userId);
+    mockPrisma.parabolConnection.findFirst.mockResolvedValue({
+      id: 'conn-1',
+      userId,
+      label: 'Work',
+      parabolName: 'Alex Dev',
+      encryptedToken: encrypted.encryptedText,
+      tokenIv: encrypted.iv,
+      tokenTag: encrypted.tag,
+      keyVersion: encrypted.keyVersion,
+      status: 'ACTIVE',
+      isActive: true,
+    });
+    mockPrisma.parabolConnection.update.mockResolvedValue({});
+
+    mockClient.upsertTeamPromptResponse
+      .mockRejectedValueOnce(
+        new ParabolClientError({
+          statusCode: 400,
+          code: 'PARABOL_GRAPHQL_ERROR',
+          message: 'Viewer is not meeting member',
+          revokeToken: false,
+        }),
+      )
+      .mockResolvedValueOnce({
+        responseId: 'resp-joined',
+        promptId: 'prompt-1',
+        sharedAt: null,
+        meetingId: 'm-123',
+        meetingName: 'Daily Standup',
+      });
+    mockClient.joinMeeting.mockResolvedValue({ meetingId: 'm-123' });
+
+    const result = await service.submitStandup(userId, {
+      meetingId: 'm-123',
+      promptId: 'prompt-1',
+      bullets: ['Joined meeting automatically'],
+      shareImmediately: false,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.responseId).toBe('resp-joined');
+    expect(mockClient.joinMeeting).toHaveBeenCalledTimes(1);
+    expect(mockClient.joinMeeting).toHaveBeenCalledWith(rawPat, 'm-123');
+    expect(mockClient.upsertTeamPromptResponse).toHaveBeenCalledTimes(2);
   });
 
   it('switches active Parabol connection and clears standup cache', async () => {

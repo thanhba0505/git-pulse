@@ -13,6 +13,7 @@ import { ParabolClient, ParabolClientError, ParabolStandupMeeting } from './para
 import {
   buildParabolMeetingUrl,
   buildParabolTipTapContent,
+  isParabolNotMeetingMemberError,
   maskParabolToken,
   normalizeParabolToken,
   parseParabolMeetingId,
@@ -463,20 +464,36 @@ export class ParabolService {
     const source = submissionMeta?.source ?? 'MANUAL';
     const accountLabel = conn.parabolName || conn.label;
 
+    const executeWithAutoJoin = async <T>(operation: () => Promise<T>): Promise<T> => {
+      try {
+        return await operation();
+      } catch (err) {
+        if (!isParabolNotMeetingMemberError(err)) {
+          throw err;
+        }
+        this.logger.log(
+          `Parabol viewer is not yet a member of meeting ${parsedMeetingId}; calling joinMeeting and retrying.`,
+        );
+        await this.parabolClient.joinMeeting(token, parsedMeetingId);
+        return operation();
+      }
+    };
+
     try {
-      const upserted = await this.parabolClient.upsertTeamPromptResponse(token, {
-        meetingId: parsedMeetingId,
-        promptId: dto.promptId,
-        content,
-      });
+      const upserted = await executeWithAutoJoin(() =>
+        this.parabolClient.upsertTeamPromptResponse(token, {
+          meetingId: parsedMeetingId,
+          promptId: dto.promptId,
+          content,
+        }),
+      );
 
       let shared = Boolean(upserted.sharedAt);
       let sharedAt = upserted.sharedAt;
 
       if (dto.shareImmediately) {
-        const sharedResult = await this.parabolClient.shareTeamPromptResponses(
-          token,
-          parsedMeetingId,
+        const sharedResult = await executeWithAutoJoin(() =>
+          this.parabolClient.shareTeamPromptResponses(token, parsedMeetingId),
         );
         shared = true;
         sharedAt = sharedResult.sharedAt ?? new Date().toISOString();
