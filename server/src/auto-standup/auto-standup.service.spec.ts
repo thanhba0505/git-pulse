@@ -3,6 +3,7 @@ import { AiService } from '../ai/ai.service';
 import { GitHubService } from '../github/github.service';
 import { ParabolService } from '../parabol/parabol.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { S2SService } from '../s2s/s2s.service';
 import { SettingsService } from '../settings/settings.service';
 import { AutoStandupService } from './auto-standup.service';
@@ -64,6 +65,7 @@ describe('AutoStandupService', () => {
   let mockParabol: { listActiveStandups: jest.Mock; submitStandup: jest.Mock };
   let mockSettings: { getSettings: jest.Mock };
   let mockS2S: { call: jest.Mock };
+  let mockPush: { sendToUser: jest.Mock };
   let service: AutoStandupService;
 
   beforeEach(() => {
@@ -165,6 +167,10 @@ describe('AutoStandupService', () => {
       }),
     };
 
+    mockPush = {
+      sendToUser: jest.fn().mockResolvedValue({ attempted: 1, sent: 1, removed: 0, failed: 0 }),
+    };
+
     service = new AutoStandupService(
       mockPrisma as unknown as PrismaService,
       mockGitHub as unknown as GitHubService,
@@ -172,6 +178,7 @@ describe('AutoStandupService', () => {
       mockParabol as unknown as ParabolService,
       mockSettings as unknown as SettingsService,
       mockS2S as unknown as S2SService,
+      mockPush as unknown as PushService,
     );
   });
 
@@ -447,5 +454,30 @@ describe('AutoStandupService', () => {
     );
     expect(run.status).toBe('SUCCESS');
     expect(mockParabol.submitStandup).toHaveBeenCalledTimes(1);
+    expect(mockPush.sendToUser).not.toHaveBeenCalled();
+  });
+
+  it('dispatches Web Push notification when scheduled CRON run succeeds and honors skip preference', async () => {
+    const fridayAt20h = new Date('2026-11-27T13:00:00.000Z'); // 20:00 Asia/Ho_Chi_Minh (Friday)
+    const cronResult = await service.runJobById(configId, fridayAt20h);
+
+    expect(cronResult.executed).toBe(true);
+    expect(cronResult.status).toBe('SUCCESS');
+    expect(mockPush.sendToUser).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({
+        version: 1,
+        app: 'git-pulse',
+        eventType: 'auto_standup.completed',
+        url: '/?open=history',
+        tag: `git-pulse-auto-standup-${configId}-2026-11-27`,
+      }),
+    );
+
+    mockPush.sendToUser.mockClear();
+    mockGitHub.fetchActivity.mockResolvedValueOnce([]);
+    const skippedResult = await service.runJobById(configId, fridayAt20h);
+    expect(skippedResult.status).toBe('SKIPPED_NO_ACTIVITY');
+    expect(mockPush.sendToUser).not.toHaveBeenCalled();
   });
 });

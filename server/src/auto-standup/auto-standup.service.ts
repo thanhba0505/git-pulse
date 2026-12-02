@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { AutoStandupConfig, AutoStandupRun, Prisma } from '@prisma/client';
 import { parseStandupBullets } from '../ai/ai-provider.helpers';
@@ -15,8 +16,10 @@ import { parseParabolMeetingId } from '../parabol/parabol.helpers';
 import { ParabolStandupMeeting } from '../parabol/parabol.client';
 import { ParabolService } from '../parabol/parabol.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { S2SService } from '../s2s/s2s.service';
 import { SettingsService } from '../settings/settings.service';
+import { DEFAULT_PUSH_PREFERENCES } from '../settings/settings.types';
 import {
   AutoStandupStageError,
   buildExactCronSchedule,
@@ -112,6 +115,7 @@ export class AutoStandupService {
     private readonly parabolService: ParabolService,
     private readonly settingsService: SettingsService,
     private readonly s2sService: S2SService,
+    @Optional() private readonly pushService?: PushService,
   ) {}
 
   async getWorkspaceState(userId: string): Promise<AutoStandupWorkspaceState> {
@@ -525,6 +529,7 @@ export class AutoStandupService {
 
       if (commitCount === 0) {
         return await this.finalizeRun(runId, config.id, config.userId, source, {
+          configName: config.name,
           status: 'SKIPPED_NO_ACTIVITY',
           prCount: 0,
           commitCount: 0,
@@ -539,6 +544,7 @@ export class AutoStandupService {
       const submission = await this.generateAndSubmitStandup(config, parabolTarget, prsPayload);
 
       return await this.finalizeRun(runId, config.id, config.userId, source, {
+        configName: config.name,
         status: 'SUCCESS',
         prCount: prsPayload.length,
         commitCount,
@@ -560,6 +566,7 @@ export class AutoStandupService {
       );
 
       return await this.finalizeRun(runId, config.id, config.userId, source, {
+        configName: config.name,
         status: 'FAILED',
         parabolMeetingId: config.parabolMeetingId,
         parabolMeetingName: config.parabolMeetingName,
@@ -852,6 +859,7 @@ export class AutoStandupService {
     userId: string,
     source: 'CRON' | 'MANUAL',
     data: {
+      configName?: string;
       status: Exclude<AutoStandupRunStatus, 'RUNNING'>;
       prCount?: number;
       commitCount?: number;
@@ -928,7 +936,139 @@ export class AutoStandupService {
         : []),
     ]);
 
+    if (source === 'CRON' && this.pushService) {
+      await this.notifyAutoStandupCronOutcome(
+        userId,
+        configId,
+        data.configName ?? 'Daily Standup',
+        run.runDate,
+        data,
+      );
+    }
+
     return run;
+  }
+
+  private async notifyAutoStandupCronOutcome(
+    userId: string,
+    configId: string,
+    configName: string,
+    runDate: string,
+    data: {
+      status: Exclude<AutoStandupRunStatus, 'RUNNING'>;
+      prCount?: number;
+      commitCount?: number;
+      parabolMeetingName?: string | null;
+      parabolShared?: boolean;
+      errorCode?: string | null;
+      errorMessage?: string | null;
+    },
+  ): Promise<void> {
+    if (!this.pushService) {
+      return;
+    }
+
+    try {
+      const settings = await this.settingsService.getSettings(userId);
+      const pushPrefs = settings.pushPreferences ?? DEFAULT_PUSH_PREFERENCES;
+
+      if (data.status === 'SUCCESS' && !pushPrefs.notifyOnCronSuccess) {
+        return;
+      }
+      if (data.status === 'FAILED' && !pushPrefs.notifyOnCronFailed) {
+        return;
+      }
+      if (data.status === 'SKIPPED_NO_ACTIVITY' && !pushPrefs.notifyOnCronSkipped) {
+        return;
+      }
+
+      const isEn = settings.language === 'en';
+      const meetingLabel = data.parabolMeetingName?.trim() || 'Parabol';
+      const prCount = data.prCount ?? 0;
+      const commitCount = data.commitCount ?? 0;
+      const tag = `git-pulse-auto-standup-${configId}-${runDate}`;
+
+      if (data.status === 'SUCCESS') {
+        const title = `Git Pulse · ${configName}`;
+        const body = isEn
+          ? data.parabolShared
+            ? `Shared standup to ${meetingLabel} (${prCount} PRs, ${commitCount} commits).`
+            : `Created standup draft for ${meetingLabel} (${prCount} PRs, ${commitCount} commits).`
+          : data.parabolShared
+            ? `Đã chia sẻ standup lên ${meetingLabel} (${prCount} PR, ${commitCount} commit).`
+            : `Đã tạo bản nháp standup cho ${meetingLabel} (${prCount} PR, ${commitCount} commit).`;
+
+        await this.pushService.sendToUser(userId, {
+          version: 1,
+          app: 'git-pulse',
+          eventType: 'auto_standup.completed',
+          title,
+          body,
+          url: '/?open=history',
+          tag,
+          renotify: false,
+          timestamp: Date.now(),
+          meta: {
+            configId,
+            runDate,
+            status: data.status,
+            prCount,
+            commitCount,
+          },
+        });
+        return;
+      }
+
+      if (data.status === 'SKIPPED_NO_ACTIVITY') {
+        await this.pushService.sendToUser(userId, {
+          version: 1,
+          app: 'git-pulse',
+          eventType: 'auto_standup.skipped',
+          title: `Git Pulse · ${configName}`,
+          body: isEn
+            ? 'No new commits or PRs found today — standup skipped.'
+            : 'Không có commit/PR mới hôm nay — đã bỏ qua standup.',
+          url: '/?open=auto-standup',
+          tag,
+          renotify: false,
+          timestamp: Date.now(),
+          meta: {
+            configId,
+            runDate,
+            status: data.status,
+          },
+        });
+        return;
+      }
+
+      const rawError = data.errorMessage ? redactTokens(data.errorMessage).slice(0, 140) : '';
+      const fallbackError = isEn
+        ? `Scheduled run failed (${data.errorCode ?? 'UNKNOWN_ERROR'}).`
+        : `Lịch chạy tự động gặp lỗi (${data.errorCode ?? 'UNKNOWN_ERROR'}).`;
+
+      await this.pushService.sendToUser(userId, {
+        version: 1,
+        app: 'git-pulse',
+        eventType: 'auto_standup.failed',
+        title: isEn ? `Git Pulse · ${configName} failed` : `Git Pulse · ${configName} thất bại`,
+        body: rawError || fallbackError,
+        url: '/?open=auto-standup',
+        tag,
+        renotify: true,
+        timestamp: Date.now(),
+        meta: {
+          configId,
+          runDate,
+          status: data.status,
+          errorCode: data.errorCode ?? null,
+        },
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.warn(
+        `Failed to dispatch Web Push for AutoStandup config=${configId} user=${userId}: ${message}`,
+      );
+    }
   }
 
   private async computeReadiness(userId: string): Promise<AutoStandupReadiness> {

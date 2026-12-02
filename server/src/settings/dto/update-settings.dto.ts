@@ -76,6 +76,23 @@ export class UpdateFetchPreferencesDto {
   quickAccessUrl?: string;
 }
 
+export class UpdatePushPreferencesDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  notifyOnCronSuccess?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  notifyOnCronFailed?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  notifyOnCronSkipped?: boolean;
+}
+
 export class UpdateSettingsDto {
   @ApiPropertyOptional({ enum: ['vi', 'en'] })
   @IsOptional()
@@ -104,4 +121,10 @@ export class UpdateSettingsDto {
   @ValidateNested()
   @Type(() => UpdateFetchPreferencesDto)
   fetchPreferences?: UpdateFetchPreferencesDto;
+
+  @ApiPropertyOptional({ type: UpdatePushPreferencesDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UpdatePushPreferencesDto)
+  pushPreferences?: UpdatePushPreferencesDto;
 }

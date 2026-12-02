@@ -5,6 +5,7 @@ import { CommonModule } from '../common/common.module';
 import { GitHubModule } from '../github/github.module';
 import { ParabolModule } from '../parabol/parabol.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { PushModule } from '../push/push.module';
 import { S2SModule } from '../s2s/s2s.module';
 import { SettingsModule } from '../settings/settings.module';
 import { AutoStandupCronController } from './auto-standup-cron.controller';
@@ -22,6 +23,7 @@ import { CronSecretGuard } from './guards/cron-secret.guard';
     AiModule,
     ParabolModule,
     SettingsModule,
+    PushModule,
   ],
   controllers: [AutoStandupController, AutoStandupCronController],
   providers: [AutoStandupService, CronSecretGuard],

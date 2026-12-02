@@ -4,9 +4,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import {
   DEFAULT_FETCH_PREFERENCES,
+  DEFAULT_PUSH_PREFERENCES,
   DEFAULT_QUICK_ACCESS_URL,
   FetchPreferences,
+  PushPreferences,
   normalizeFetchPreferences,
+  normalizePushPreferences,
 } from './settings.types';
 
 export interface UserSettingsResponse {
@@ -15,6 +18,7 @@ export interface UserSettingsResponse {
   customPrompt: string;
   quickAccessUrl: string;
   fetchPreferences: FetchPreferences;
+  pushPreferences: PushPreferences;
 }
 
 @Injectable()
@@ -34,17 +38,20 @@ export class SettingsService {
           githubModelName: 'gpt-4o-mini',
           language: 'vi',
           fetchPreferences: DEFAULT_FETCH_PREFERENCES as unknown as Prisma.InputJsonValue,
+          pushPreferences: DEFAULT_PUSH_PREFERENCES as unknown as Prisma.InputJsonValue,
         },
       });
     }
 
     const prefs = normalizeFetchPreferences(settings.fetchPreferences);
+    const pushPrefs = normalizePushPreferences(settings.pushPreferences);
     return {
       language: settings.language,
       autoCopyToClipboard: settings.autoCopyToClipboard,
       customPrompt: settings.customPrompt ?? '',
       quickAccessUrl: prefs.quickAccessUrl ?? DEFAULT_QUICK_ACCESS_URL,
       fetchPreferences: prefs,
+      pushPreferences: pushPrefs,
     };
   }
 
@@ -62,6 +69,10 @@ export class SettingsService {
       ...(dto.fetchPreferences ?? {}),
       quickAccessUrl: nextQuickAccessUrl,
     });
+    const mergedPushPreferences = normalizePushPreferences({
+      ...current.pushPreferences,
+      ...(dto.pushPreferences ?? {}),
+    });
     const normalizedCustomPrompt =
       dto.customPrompt !== undefined ? dto.customPrompt.trim() || null : undefined;
 
@@ -74,6 +85,7 @@ export class SettingsService {
           : {}),
         ...(normalizedCustomPrompt !== undefined ? { customPrompt: normalizedCustomPrompt } : {}),
         fetchPreferences: mergedPreferences as unknown as Prisma.InputJsonValue,
+        pushPreferences: mergedPushPreferences as unknown as Prisma.InputJsonValue,
       },
       create: {
         userId,
@@ -83,16 +95,19 @@ export class SettingsService {
         autoCopyToClipboard: dto.autoCopyToClipboard ?? true,
         ...(normalizedCustomPrompt !== undefined ? { customPrompt: normalizedCustomPrompt } : {}),
         fetchPreferences: mergedPreferences as unknown as Prisma.InputJsonValue,
+        pushPreferences: mergedPushPreferences as unknown as Prisma.InputJsonValue,
       },
     });
 
     const updatedPrefs = normalizeFetchPreferences(updated.fetchPreferences);
+    const updatedPushPrefs = normalizePushPreferences(updated.pushPreferences);
     return {
       language: updated.language,
       autoCopyToClipboard: updated.autoCopyToClipboard,
       customPrompt: updated.customPrompt ?? '',
       quickAccessUrl: updatedPrefs.quickAccessUrl ?? DEFAULT_QUICK_ACCESS_URL,
       fetchPreferences: updatedPrefs,
+      pushPreferences: updatedPushPrefs,
     };
   }
 }
