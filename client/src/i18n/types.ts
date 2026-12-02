@@ -707,6 +707,43 @@ export interface SettingsModalDictionary {
   autoStandupFallbackEmptyHint: string;
   autoStandupFallbackCountBadge: string;
   autoStandupNoOrgsDetected: string;
+  pushSectionTitle: string;
+  pushSectionDesc: string;
+  pushEnableBtn: string;
+  pushEnablingBtn: string;
+  pushDisableBtn: string;
+  pushDisablingBtn: string;
+  pushTestBtn: string;
+  pushTestingBtn: string;
+  pushStatusActive: string;
+  pushStatusInactive: string;
+  pushStatusDenied: string;
+  pushStatusDeniedHint: string;
+  pushStatusUnsupported: string;
+  pushStatusServerDisabled: string;
+  pushNotifySuccessLabel: string;
+  pushNotifySuccessDesc: string;
+  pushNotifyFailedLabel: string;
+  pushNotifyFailedDesc: string;
+  pushNotifySkippedLabel: string;
+  pushNotifySkippedDesc: string;
+  pushDevicesLabel: string;
+  pushDevicesHint: string;
+  pushDevicesEmpty: string;
+  pushCurrentBrowserBadge: string;
+  pushLastNotifiedLabel: string;
+  pushNeverNotified: string;
+  pushRemoveDeviceAria: string;
+  pushEnabledToast: string;
+  pushDisabledToast: string;
+  pushDeviceRemovedToast: string;
+  pushTestSentToast: string;
+  pushTestTimeoutToast: string;
+  pushTestDeliveredHint: string;
+  pushTestTimeoutHint: string;
+  pushTestNoTargetToast: string;
+  pushPrefsSavedToast: string;
+  pushActionError: string;
 }
 
 export interface ReportConnectModalDictionary {

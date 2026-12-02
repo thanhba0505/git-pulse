@@ -15,6 +15,10 @@ import {
   ParabolStandupsResponse,
   PaginatedResponse,
   PrActivity,
+  PushDeliveryReport,
+  PushPreferences,
+  PushPublicConfig,
+  PushSubscriptionSummary,
   ReportItem,
   ReportSubmissionItem,
   SubmitParabolStandupResponse,
@@ -227,6 +231,7 @@ export const api = {
       autoCopyToClipboard?: boolean;
       customPrompt?: string;
       fetchPreferences?: Partial<FetchPreferences>;
+      pushPreferences?: Partial<PushPreferences>;
     }) =>
       fetchJson<UserSettingsResponse>('/settings', {
         method: 'PATCH',
@@ -462,6 +467,29 @@ export const api = {
     runNow: (id: string) =>
       fetchJson<{ run: AutoStandupRun }>(`/auto-standup/jobs/${encodeURIComponent(id)}/run-now`, {
         method: 'POST',
+      }),
+  },
+  push: {
+    getVapidPublicKey: () => fetchJson<PushPublicConfig>('/push/vapid-public-key'),
+    listSubscriptions: () =>
+      fetchJson<{ subscriptions: PushSubscriptionSummary[] }>('/push/subscriptions'),
+    upsertSubscription: (dto: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+      deviceLabel?: string;
+    }) =>
+      fetchJson<{ subscription: PushSubscriptionSummary }>('/push/subscriptions', {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      }),
+    removeSubscription: (id: string) =>
+      fetchJson<{ deleted: true }>(`/push/subscriptions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    sendTest: (endpoint?: string) =>
+      fetchJson<{ report: PushDeliveryReport }>('/push/test', {
+        method: 'POST',
+        body: JSON.stringify(endpoint ? { endpoint } : {}),
       }),
   },
 };

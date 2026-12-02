@@ -99,11 +99,38 @@ export interface FetchPreferences {
   compactCommits: boolean;
 }
 
+export interface PushPreferences {
+  notifyOnCronSuccess: boolean;
+  notifyOnCronFailed: boolean;
+  notifyOnCronSkipped: boolean;
+}
+
+export interface PushPublicConfig {
+  enabled: boolean;
+  publicKey: string | null;
+}
+
+export interface PushSubscriptionSummary {
+  id: string;
+  deviceLabel: string;
+  endpoint: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface PushDeliveryReport {
+  attempted: number;
+  sent: number;
+  removed: number;
+  failed: number;
+}
+
 export interface UserSettingsResponse {
   language: string;
   autoCopyToClipboard: boolean;
   customPrompt?: string;
   fetchPreferences: FetchPreferences;
+  pushPreferences?: PushPreferences;
 }
 
 export type TaskColor = 'sky' | 'indigo' | 'emerald' | 'amber' | 'rose';

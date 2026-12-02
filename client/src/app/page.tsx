@@ -647,6 +647,51 @@ export default function HomePage() {
   );
 
   const userId = user?.id;
+
+  const openFromPushTarget = useCallback((rawUrl: string) => {
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const target = parsed.searchParams.get('open');
+      if (target === 'history') {
+        setHistoryModalTab('submissions');
+        setIsHistoryModalOpen(true);
+      } else if (target === 'auto-standup') {
+        setSettingsModalTab('auto-standup');
+        setSettingsModalSection(null);
+        setIsSettingsModalOpen(true);
+      }
+    } catch {
+      // Ignore malformed target URLs
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!userId || typeof window === 'undefined') return;
+
+    const params = new URLSearchParams(window.location.search);
+    const openParam = params.get('open');
+    if (openParam === 'history' || openParam === 'auto-standup') {
+      openFromPushTarget(window.location.href);
+      params.delete('open');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; url?: unknown } | null;
+      if (data && data.type === 'GIT_PULSE_PUSH_OPEN' && typeof data.url === 'string') {
+        openFromPushTarget(data.url);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [openFromPushTarget, userId]);
+
   useEffect(() => {
     if (!userId) {
       setLoadedUserId(null);

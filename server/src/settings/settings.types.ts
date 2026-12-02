@@ -18,6 +18,18 @@ export interface FetchPreferences {
   quickAccessUrl: string;
 }
 
+export interface PushPreferences {
+  notifyOnCronSuccess: boolean;
+  notifyOnCronFailed: boolean;
+  notifyOnCronSkipped: boolean;
+}
+
+export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+  notifyOnCronSuccess: true,
+  notifyOnCronFailed: true,
+  notifyOnCronSkipped: false,
+};
+
 export const VALID_GROUPING_MODES: readonly GroupingMode[] = ['owner', 'task', 'repo', 'flat'];
 export const VALID_TIME_RANGES: readonly FetchTimeRange[] = ['today', '24h', '7d'];
 export const VALID_PR_STATES: readonly PrStateFilter[] = ['draft', 'open', 'merged', 'closed'];
@@ -104,5 +116,26 @@ export function normalizeFetchPreferences(raw: unknown): FetchPreferences {
       typeof raw.quickAccessUrl === 'string' && raw.quickAccessUrl.trim().length > 0
         ? raw.quickAccessUrl.trim()
         : DEFAULT_QUICK_ACCESS_URL,
+  };
+}
+
+export function normalizePushPreferences(raw: unknown): PushPreferences {
+  if (!isRecord(raw)) {
+    return { ...DEFAULT_PUSH_PREFERENCES };
+  }
+
+  return {
+    notifyOnCronSuccess:
+      typeof raw.notifyOnCronSuccess === 'boolean'
+        ? raw.notifyOnCronSuccess
+        : DEFAULT_PUSH_PREFERENCES.notifyOnCronSuccess,
+    notifyOnCronFailed:
+      typeof raw.notifyOnCronFailed === 'boolean'
+        ? raw.notifyOnCronFailed
+        : DEFAULT_PUSH_PREFERENCES.notifyOnCronFailed,
+    notifyOnCronSkipped:
+      typeof raw.notifyOnCronSkipped === 'boolean'
+        ? raw.notifyOnCronSkipped
+        : DEFAULT_PUSH_PREFERENCES.notifyOnCronSkipped,
   };
 }

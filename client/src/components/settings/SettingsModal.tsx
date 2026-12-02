@@ -19,6 +19,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { ToggleSwitchRow } from '../ui/ToggleSwitchRow';
 import { AutoStandupSection } from './AutoStandupSection';
 import { McpKeysSection } from './McpKeysSection';
+import { PushNotificationsSection } from './PushNotificationsSection';
 import {
   AlertCircle,
   Building2,
@@ -1011,6 +1012,11 @@ export function SettingsModal({
             workspaces={workspaces}
             parabolConnections={parabolConnections}
             onRefreshAiModels={onRefreshAiModels}
+            onError={setError}
+          />
+          <PushNotificationsSection
+            isOpen={isOpen}
+            isActiveTab={activeTab === 'auto-standup'}
             onError={setError}
           />
         </div>
